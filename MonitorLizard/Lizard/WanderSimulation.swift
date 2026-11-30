@@ -91,6 +91,18 @@ nonisolated struct WanderSimulation {
         }
     }
 
+    /// Turns the lizard's coordinates by `angle` about the origin (Phase 3 step 4: switching
+    /// between screen coordinates and a window side's coordinates; on screen nothing moves).
+    mutating func rotate(by angle: CGFloat) {
+        guard angle != 0 else { return }
+        let c = cos(angle), s = sin(angle)
+        func r(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * c - p.y * s, y: p.x * s + p.y * c) }
+        spine = spine.map(r)
+        target = r(target)
+        waypoints = waypoints.map(r)
+        heading = Self.normalizedAngle(heading + angle)
+    }
+
     /// Moves the whole lizard sideways (it rides along when its ledge's window moves).
     mutating func shift(by dx: CGFloat) {
         guard dx != 0 else { return }

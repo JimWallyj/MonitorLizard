@@ -507,7 +507,7 @@ final class RealLizardRig {
         // same way on screen.
         let belly = pose.view == .belly
         let ySign: Float = belly ? 1 : -1
-        let viewRotation: simd_float3x3
+        var viewRotation: simd_float3x3
         switch pose.view {
         case .top:   viewRotation = matrix_identity_float3x3
         case .belly: viewRotation = simd_float3x3(simd_quatf(angle: .pi, axis: [1, 0, 0]))
@@ -518,6 +518,12 @@ final class RealLizardRig {
             // Phase 3 step 3: during a wallpaper ↔ ledge transition the view rolls part way.
             let blend = Float(min(max(pose.sideBlend, 0), 1))
             viewRotation = simd_float3x3(simd_quatf(angle: (-.pi / 2 + tilt) * blend, axis: [1, 0, 0]))
+        }
+
+        // Phase 3 step 4: on a window side, turn the picture in the screen plane. Screen y is down
+        // and the scene's y is up, so the scene turns the other way.
+        if pose.screenAngle != 0 {
+            viewRotation = simd_float3x3(simd_quatf(angle: -Float(pose.screenAngle), axis: [0, 0, 1])) * viewRotation
         }
 
         // 1. Body path in body-frame points (y up): snout tip, then the body centres.

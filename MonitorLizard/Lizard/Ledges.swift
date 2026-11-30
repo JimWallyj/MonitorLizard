@@ -14,14 +14,31 @@
 import CoreGraphics
 
 nonisolated struct Ledge: Equatable, Sendable {
-    /// Height of the edge, in habitat coordinates (top-left origin, y down).
+    /// The edge line, in the surface's own coordinates (see `angle`): for a ledge, its height in
+    /// habitat coordinates (top-left origin, y down).
     let y: CGFloat
-    /// The walkable stretch along the edge.
+    /// The walkable stretch along the edge (surface coordinates).
     let xRange: ClosedRange<CGFloat>
-    /// The window whose top edge this is; nil for the screen bottom / Dock top.
+    /// The window whose edge this is; nil for the screen bottom / Dock top.
     let windowID: Int?
+    /// Phase 3 step 4: how the surface is turned on screen. 0 = a horizontal ledge (surface
+    /// coordinates are screen coordinates); −90° = a window's LEFT side (walking "right" along
+    /// it goes up the screen); +90° = a window's RIGHT side (walking "right" goes down). In every
+    /// case smaller y is outside the window, where the lizard's back is.
+    var angle: CGFloat = 0
 
     var length: CGFloat { xRange.upperBound - xRange.lowerBound }
+    var isWindowSide: Bool { angle != 0 }
+
+    /// Screen point → this kind of surface's coordinates.
+    static func toSurface(_ p: CGPoint, angle: CGFloat) -> CGPoint { rotate(p, by: -angle) }
+    /// Surface coordinates → screen point.
+    static func toScreen(_ p: CGPoint, angle: CGFloat) -> CGPoint { rotate(p, by: angle) }
+    static func rotate(_ p: CGPoint, by a: CGFloat) -> CGPoint {
+        guard a != 0 else { return p }
+        let c = cos(a), s = sin(a)
+        return CGPoint(x: p.x * c - p.y * s, y: p.x * s + p.y * c)
+    }
 }
 
 nonisolated enum LedgeFinder {
@@ -59,6 +76,39 @@ nonisolated enum LedgeFinder {
         return result
     }
 
+    /// Phase 3 step 4: the left and right sides of windows, for climbing. Same rules as ledges:
+    /// clear space outside the side (the lizard's body goes there), not covered by windows in
+    /// front, between the menu bar and the Dock, and at least `minLength` long.
+    static func sides(windows: [ScreenWindow], bounds: CGRect, bottomY: CGFloat,
+                      clearance: CGFloat = 40, minLength: CGFloat = 170, topMargin: CGFloat = 30) -> [Ledge] {
+        var result: [Ledge] = []
+        let top = bounds.minY + topMargin
+        for (k, window) in windows.enumerated() {
+            let lo = max(window.frame.minY, top), hi = min(window.frame.maxY, bottomY)
+            guard hi - lo >= minLength else { continue }
+            for left in [true, false] {
+                let lineX = left ? window.frame.minX : window.frame.maxX
+                let outside = left ? lineX - clearance : lineX + clearance
+                guard outside >= bounds.minX, outside <= bounds.maxX else { continue }
+                let band = CGRect(x: left ? lineX - clearance : lineX - 4, y: lo,
+                                  width: clearance + 4, height: hi - lo)
+                var pieces = [lo...hi]
+                for blocker in windows[..<k] where blocker.frame.intersects(band) {
+                    pieces = pieces.flatMap { subtract(blocker.frame.minY...blocker.frame.maxY, from: $0) }
+                }
+                for piece in pieces where piece.upperBound - piece.lowerBound >= minLength {
+                    if left {   // angle −90°: surface x = −screen y, surface y = screen x
+                        result.append(Ledge(y: lineX, xRange: (-piece.upperBound)...(-piece.lowerBound),
+                                            windowID: window.id, angle: -.pi / 2))
+                    } else {    // angle +90°: surface x = screen y, surface y = −screen x
+                        result.append(Ledge(y: -lineX, xRange: piece, windowID: window.id, angle: .pi / 2))
+                    }
+                }
+            }
+        }
+        return result
+    }
+
     /// `range` with `cut` removed: zero, one or two pieces.
     static func subtract(_ cut: ClosedRange<CGFloat>, from range: ClosedRange<CGFloat>) -> [ClosedRange<CGFloat>] {
         guard cut.upperBound > range.lowerBound, cut.lowerBound < range.upperBound else { return [range] }
@@ -68,12 +118,14 @@ nonisolated enum LedgeFinder {
         return pieces
     }
 
-    /// The ledge nearest a point: mostly by height, plus how far outside its stretch the point is.
+    /// The surface nearest a screen point: distance from its edge line, plus how far beyond its
+    /// ends the point is.
     static func nearest(to point: CGPoint, in ledges: [Ledge]) -> Ledge? {
         ledges.min { score($0, point) < score($1, point) }
     }
 
-    private static func score(_ ledge: Ledge, _ p: CGPoint) -> CGFloat {
+    private static func score(_ ledge: Ledge, _ screenPoint: CGPoint) -> CGFloat {
+        let p = Ledge.toSurface(screenPoint, angle: ledge.angle)
         let outside = max(ledge.xRange.lowerBound - p.x, 0) + max(p.x - ledge.xRange.upperBound, 0)
         return abs(ledge.y - p.y) + outside
     }

@@ -83,6 +83,18 @@ nonisolated struct LizardGait {
     private(set) var feet: [Foot]
     private(set) var tailPhase: CGFloat = 0
     private(set) var tailAmplitude: CGFloat = 0
+    /// Turns the feet with the lizard's coordinates (see `WanderSimulation.rotate(by:)`).
+    mutating func rotate(by angle: CGFloat) {
+        guard angle != 0 else { return }
+        let c = cos(angle), s = sin(angle)
+        func r(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * c - p.y * s, y: p.x * s + p.y * c) }
+        for i in feet.indices {
+            feet[i].position = r(feet[i].position)
+            feet[i].stepFrom = r(feet[i].stepFrom)
+        }
+        lastHeading = nil                       // not a real turn
+    }
+
     /// Moves every foot sideways with the lizard (its ledge's window moved).
     mutating func shift(by dx: CGFloat) {
         guard dx != 0 else { return }

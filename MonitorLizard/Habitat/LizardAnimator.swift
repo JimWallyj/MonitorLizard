@@ -30,9 +30,13 @@ final class LizardAnimator: NSObject {
     private var tongue = TongueFlick()
     // Phase 3 step 2: the ledge the lizard walks along in side view.
     private var currentLedge: Ledge?
-    private var currentLedgeWindowX: CGFloat?
+    private var currentLedgeWindowOrigin: CGPoint?
+    /// Phase 3 step 4: the angle of the lizard's own coordinates on screen: 0 on the wallpaper,
+    /// the glass and ledges; ±90° while on a window side.
+    private var simAngle: CGFloat = 0
+    nonisolated static let preferSidesKey = "lizardPreferSides"
+
     private var lastLedgeScan: CFTimeInterval = 0
-    private var currentLedgeY: CGFloat?
     private var lastWindowMove: CFTimeInterval = -10
 
     // Phase 3 step 3: moving between surfaces. The View menu sets `requestedView`; the lizard
@@ -189,12 +193,12 @@ final class LizardAnimator: NSObject {
             updateLedge(&sim, now: now, bounds: bounds)
         } else if currentLedge != nil || sim.walkRangeX != nil {
             currentLedge = nil
-            currentLedgeWindowX = nil
-            currentLedgeY = nil
+            currentLedgeWindowOrigin = nil
             lastLedgeScan = 0
             sim.walkRangeX = nil
+            setSimAngle(0, &sim)
         }
-        sim.step(by: walkDelta, in: stepBounds)
+        sim.step(by: walkDelta, in: surfaceBounds(stepBounds))
         if moving {
             // A move's own route is in charge.
         } else if followEdges && viewMode != .side {
@@ -309,72 +313,117 @@ final class LizardAnimator: NSObject {
 
         // Side view: feet on the ledge line (Phase 3 step 2); the wander's up/down movement
         // is depth, not height.
-        let half = Lizard3DModel.viewSize / 2
         var viewY = viewMode == .side ? (currentLedge?.y ?? container.bounds.height * 0.75) : center.y
         if viewMode == .side, naturalWalk, let lane = sim.laneY, let ledgeY = currentLedge?.y {
             // During the roll the lane slides from where the lizard is on the wallpaper (just above
             // the edge) onto the edge line itself.
             viewY = lane + (ledgeY - lane) * sideBlend
         }
-        renderer.view.setFrameOrigin(CGPoint(x: center.x - half, y: viewY - half))
+        // Phase 3 step 4: on a window side the whole picture is turned ±90° on screen.
+        let angle = viewMode == .side ? simAngle : 0
+        let screenCenter = Ledge.toScreen(CGPoint(x: center.x, y: viewY), angle: angle)
+        pose.screenAngle = angle                       // the renderer turns the lizard inside the view
+        let size = renderer.view.frame.size
+        renderer.view.setFrameOrigin(CGPoint(x: screenCenter.x - size.width / 2, y: screenCenter.y - size.height / 2))
         FrameTimings.add("pose", CACurrentMediaTime() - placeStart)
         renderer.apply(pose, simulation: sim)
         drawsSinceReport += 1
     }
 
-    /// Side view: twice a second, find the ledges (window tops and the screen bottom / Dock top)
-    /// and keep the lizard on one. It rides along when its window moves and goes to the nearest
-    /// other ledge when its ledge goes away (for now it simply appears there; Phase 3 step 3
-    /// adds climbing between surfaces).
+    /// Side view: twice a second, find the ledges and window sides, and keep the lizard on one.
+    /// It rides along when its window moves and goes to the nearest other surface when its own
+    /// goes away (for now it simply appears there).
     private func updateLedge(_ sim: inout WanderSimulation, now: CFTimeInterval, bounds: CGRect) {
         guard now - lastLedgeScan >= 0.5 else { return }
         lastLedgeScan = now
-        let windows = WindowScanner.normalWindows().filter { $0.frame.intersects(bounds) }
-        let ledges = LedgeFinder.ledges(windows: windows, bottomY: dockTop(in: bounds), bounds: bounds)
-        let center = sim.spine[sim.spine.count / 2]
+        let (windows, surfaces) = scanSurfaces(bounds: bounds)
+        let center = sim.spine[sim.spine.count / 2]                // surface coordinates
 
         if let current = currentLedge {
-            // Same window (or the screen bottom), still under the lizard?
-            let windowX = current.windowID.flatMap { id in windows.first { $0.id == id }?.frame.minX }
-            let dx = (windowX ?? 0) - (currentLedgeWindowX ?? windowX ?? 0)
-            // Round 2: a little slack, so being near an end doesn't count as falling off.
-            let match = ledges.filter { $0.windowID == current.windowID }
-                .min { distanceOutside(center.x + dx, $0.xRange) < distanceOutside(center.x + dx, $1.xRange) }
-                .flatMap { distanceOutside(center.x + dx, $0.xRange) < 80 ? $0 : nil }
+            // Same window (or the screen bottom), same side, still under the lizard?
+            let origin = current.windowID.flatMap { id in windows.first { $0.id == id }?.frame.origin }
+            var along: CGFloat = 0
+            if let origin, let old = currentLedgeWindowOrigin {
+                along = Ledge.toSurface(CGPoint(x: origin.x - old.x, y: origin.y - old.y), angle: current.angle).x
+            }
+            let match = surfaces.filter { $0.windowID == current.windowID && $0.angle == current.angle }
+                .min { distanceOutside(center.x + along, $0.xRange) < distanceOutside(center.x + along, $1.xRange) }
+                .flatMap { distanceOutside(center.x + along, $0.xRange) < 80 ? $0 : nil }
             if let match {
-                if dx != 0 {                        // the window moved sideways: ride along
-                    sim.shift(by: dx)
-                    gait?.shift(by: dx)
+                if along != 0 {                     // the window moved: ride along
+                    sim.shift(by: along)
+                    gait?.shift(by: along)
                 }
                 currentLedge = match
-                currentLedgeWindowX = windowX
+                currentLedgeWindowOrigin = origin
             } else {
                 currentLedge = nil
             }
         }
 
         if currentLedge == nil {
-            let fromY = currentLedgeY ?? bounds.maxY
-            guard let ledge = LedgeFinder.nearest(to: CGPoint(x: center.x, y: fromY), in: ledges) else { return }
+            let here = Ledge.toScreen(CGPoint(x: center.x, y: sim.laneY ?? center.y), angle: simAngle)
+            guard let ledge = LedgeFinder.nearest(to: here, in: preferred(surfaces)) else { return }
+            setSimAngle(ledge.angle, &sim)
             // Put the lizard on it (centred if it's off the end).
+            let c = sim.spine[sim.spine.count / 2]
             let inset = min(80, ledge.length / 2)
-            let x = min(max(center.x, ledge.xRange.lowerBound + inset), ledge.xRange.upperBound - inset)
-            if x != center.x {
-                sim.shift(by: x - center.x)
+            let x = min(max(c.x, ledge.xRange.lowerBound + inset), ledge.xRange.upperBound - inset)
+            if x != c.x {
+                sim.shift(by: x - c.x)
                 gait = nil                          // feet are rebuilt under the body
             }
+            sim.laneY = sim.head.y
             currentLedge = ledge
-            currentLedgeWindowX = ledge.windowID.flatMap { id in windows.first { $0.id == id }?.frame.minX }
-            print("Monitor Lizard: on ledge at y \(Int(ledge.y)) (\(ledge.windowID == nil ? "screen bottom" : "window top"), "
-                  + "\(Int(ledge.length)) pt long); \(ledges.count) ledges found")
+            currentLedgeWindowOrigin = ledge.windowID.flatMap { id in windows.first { $0.id == id }?.frame.origin }
+            print("Monitor Lizard: on \(describe(ledge)) (\(Int(ledge.length)) pt long); \(surfaces.count) surfaces found")
         }
-        currentLedgeY = currentLedge?.y
         if let ledge = currentLedge {
-            // Head targets stay well inside the ledge, so the turn-arounds happen on it.
-            // (Round 2: 70 pt, so the whole turn-around happens on the ledge.)
+            // Head targets stay well inside the ends, so the turn-arounds happen on the surface.
             let inset = min(70, ledge.length / 3)
             sim.walkRangeX = (ledge.xRange.lowerBound + inset)...(ledge.xRange.upperBound - inset)
         }
+    }
+
+    private func describe(_ ledge: Ledge) -> String {
+        if ledge.windowID == nil { return "the screen bottom at y \(Int(ledge.y))" }
+        if ledge.angle == 0 { return "a window top at y \(Int(ledge.y))" }
+        return ledge.angle < 0 ? "a window's left side at x \(Int(ledge.y))" : "a window's right side at x \(Int(-ledge.y))"
+    }
+
+    /// Ledges and window sides on screen.
+    private func scanSurfaces(bounds: CGRect) -> (windows: [ScreenWindow], surfaces: [Ledge]) {
+        let windows = WindowScanner.normalWindows().filter { $0.frame.intersects(bounds) }
+        let bottom = dockTop(in: bounds)
+        let surfaces = LedgeFinder.ledges(windows: windows, bottomY: bottom, bounds: bounds)
+            + LedgeFinder.sides(windows: windows, bounds: bounds, bottomY: bottom)
+        return (windows, surfaces)
+    }
+
+    /// Test switch "Prefer window sides": choose a window side whenever there is one.
+    private func preferred(_ surfaces: [Ledge]) -> [Ledge] {
+        guard UserDefaults.standard.bool(forKey: Self.preferSidesKey) else { return surfaces }
+        let sides = surfaces.filter(\.isWindowSide)
+        return sides.isEmpty ? surfaces : sides
+    }
+
+    /// Switches the lizard's coordinates to a new angle; on screen nothing moves.
+    private func setSimAngle(_ angle: CGFloat, _ sim: inout WanderSimulation) {
+        let turn = -(angle - simAngle)
+        simAngle = angle
+        guard abs(turn) > 0.000_1 else { return }
+        sim.rotate(by: turn)
+        gait?.rotate(by: turn)
+    }
+
+    /// The walking area in the lizard's own coordinates.
+    private func surfaceBounds(_ screenBounds: CGRect) -> CGRect {
+        guard simAngle != 0 else { return screenBounds }
+        let corners = [CGPoint(x: screenBounds.minX, y: screenBounds.minY), CGPoint(x: screenBounds.maxX, y: screenBounds.minY),
+                       CGPoint(x: screenBounds.minX, y: screenBounds.maxY), CGPoint(x: screenBounds.maxX, y: screenBounds.maxY)]
+            .map { Ledge.toSurface($0, angle: simAngle) }
+        let xs = corners.map(\.x), ys = corners.map(\.y)
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
     }
 
     // MARK: - Moving between surfaces (Phase 3 step 3)
@@ -406,10 +455,10 @@ final class LizardAnimator: NSObject {
         case .toLedge(let ledge, let direction):
             guard !sim.isFollowingRoute else { return bounds }
             // Lined up along the ledge, just above its edge: start rolling into the side view.
+            setSimAngle(ledge.angle, &sim)               // window side: its own coordinates
             sim.laneY = sim.head.y
             currentLedge = ledge
-            currentLedgeY = ledge.y
-            currentLedgeWindowX = ledge.windowID.flatMap { WindowScanner.frame(ofWindow: $0)?.minX }
+            currentLedgeWindowOrigin = ledge.windowID.flatMap { WindowScanner.frame(ofWindow: $0)?.origin }
             lastLedgeScan = now
             let inset = min(70, ledge.length / 3)
             sim.levelWalking = true
@@ -418,7 +467,7 @@ final class LizardAnimator: NSObject {
             sideBlend = 0
             keepWalkingAlongLedge(&sim, direction: direction)
             move = .rolling(toSide: true, progress: 0, direction: direction)
-            print("Monitor Lizard: rolling onto the ledge at y \(Int(ledge.y))")
+            print("Monitor Lizard: rolling onto \(describe(ledge))")
             return bounds
 
         case .rolling(let toSide, let progress, let direction):
@@ -431,14 +480,17 @@ final class LizardAnimator: NSObject {
                 move = .none
                 sideBlend = 1
             } else {
-                // Back on the wallpaper: walk up and away from the edge.
+                // Back on the wallpaper: walk out and away from the edge.
+                let angle = simAngle
                 viewMode = .top
                 sideBlend = 1
                 sim.levelWalking = false
                 sim.walkRangeX = nil
                 sim.laneY = nil
-                let away = CGPoint(x: min(max(sim.head.x + direction * 60, bounds.minX + 60), bounds.maxX - 60),
-                                   y: max(sim.head.y - 110, bounds.minY + 60))
+                setSimAngle(0, &sim)
+                let offset = Ledge.toScreen(CGPoint(x: direction * 60, y: -110), angle: angle)
+                let away = CGPoint(x: min(max(sim.head.x + offset.x, bounds.minX + 60), bounds.maxX - 60),
+                                   y: min(max(sim.head.y + offset.y, bounds.minY + 60), bounds.maxY - 60))
                 sim.follow([away])
                 move = .onEdge                            // "settling": done when the route ends
             }
@@ -473,24 +525,24 @@ final class LizardAnimator: NSObject {
         return bounds
     }
 
-    /// Top view: head for the nearest ledge, lining up along it just above its edge.
+    /// Top view: head for the nearest ledge or window side, lining up along it just outside its edge.
     private func startToLedge(_ sim: inout WanderSimulation, bounds: CGRect) {
-        let windows = WindowScanner.normalWindows().filter { $0.frame.intersects(bounds) }
-        let ledges = LedgeFinder.ledges(windows: windows, bottomY: dockTop(in: bounds), bounds: bounds)
-        guard let ledge = LedgeFinder.nearest(to: sim.head, in: ledges) else {
+        let (_, surfaces) = scanSurfaces(bounds: bounds)
+        guard let ledge = LedgeFinder.nearest(to: sim.head, in: preferred(surfaces)) else {
             viewMode = requestedView                       // nowhere to go: just switch
             return
         }
         let inset = min(110, ledge.length / 2.5)
         let lo = ledge.xRange.lowerBound + inset, hi = ledge.xRange.upperBound - inset
-        let x = min(max(sim.head.x, lo), hi)
+        let here = Ledge.toSurface(sim.head, angle: ledge.angle)
+        let x = min(max(here.x, lo), hi)
         let direction: CGFloat = x < (lo + hi) / 2 ? 1 : -1      // then walk toward the middle
-        let y = ledge.y - 14                                     // near feet right at the edge
-        let approach = CGPoint(x: x - direction * 50, y: y)
-        let aligned = CGPoint(x: x + direction * 20, y: y)
+        let lane = ledge.y - 14                                  // near feet right at the edge
+        let approach = Ledge.toScreen(CGPoint(x: x - direction * 50, y: lane), angle: ledge.angle)
+        let aligned = Ledge.toScreen(CGPoint(x: x + direction * 20, y: lane), angle: ledge.angle)
         sim.follow([approach, aligned])
         move = .toLedge(ledge, direction: direction)
-        print("Monitor Lizard: heading for the ledge at y \(Int(ledge.y))")
+        print("Monitor Lizard: heading for \(describe(ledge))")
     }
 
     /// While rolling, keep the lizard walking steadily along the ledge.
@@ -536,21 +588,21 @@ final class LizardAnimator: NSObject {
         return sim
     }
 
-    /// Every frame on a window's ledge: follow that window directly (a cheap single-window
+    /// Every frame on a window's edge: follow that window directly (a cheap single-window
     /// query), so the lizard stays attached while you drag the window.
     private func followLedgeWindow(_ sim: inout WanderSimulation, now: CFTimeInterval) {
-        guard let ledge = currentLedge, let id = ledge.windowID, let oldX = currentLedgeWindowX,
+        guard let ledge = currentLedge, let id = ledge.windowID, let old = currentLedgeWindowOrigin,
               let frame = WindowScanner.frame(ofWindow: id) else { return }
-        let dx = frame.minX - oldX
-        guard dx != 0 || frame.minY != ledge.y else { return }
-        sim.shift(by: dx)
-        gait?.shift(by: dx)
-        currentLedge = Ledge(y: frame.minY,
-                             xRange: (ledge.xRange.lowerBound + dx)...(ledge.xRange.upperBound + dx),
-                             windowID: id)
-        currentLedgeWindowX = frame.minX
-        currentLedgeY = frame.minY
-        if let r = sim.walkRangeX { sim.walkRangeX = (r.lowerBound + dx)...(r.upperBound + dx) }
+        let delta = CGPoint(x: frame.minX - old.x, y: frame.minY - old.y)
+        guard delta != .zero else { return }
+        let d = Ledge.toSurface(delta, angle: ledge.angle)       // along the edge (x) and across it (y)
+        sim.shift(by: d.x)
+        gait?.shift(by: d.x)
+        currentLedge = Ledge(y: ledge.y + d.y,
+                             xRange: (ledge.xRange.lowerBound + d.x)...(ledge.xRange.upperBound + d.x),
+                             windowID: id, angle: ledge.angle)
+        currentLedgeWindowOrigin = frame.origin
+        if let r = sim.walkRangeX { sim.walkRangeX = (r.lowerBound + d.x)...(r.upperBound + d.x) }
         lastWindowMove = now
         movedThisTick = true
     }

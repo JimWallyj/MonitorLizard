@@ -21,6 +21,7 @@ struct ContentView: View {
     @AppStorage(WanderSimulation.longRestsKey) private var longRests = false
     @AppStorage(LizardAnimator.naturalWalkKey) private var naturalWalk = true
     @AppStorage(LizardAnimator.halfSpeedKey) private var halfSpeed = false
+    @AppStorage(LizardAnimator.preferSidesKey) private var preferSides = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -92,6 +93,7 @@ struct ContentView: View {
             Toggle("Long rests (test)", isOn: $longRests)
             Toggle("Natural walk (test)", isOn: $naturalWalk)
             Toggle("Half speed (test)", isOn: $halfSpeed)
+            Toggle("Prefer window sides (test)", isOn: $preferSides)
 
             Picker("Breathing (test)", selection: $breathingRaw) {
                 ForEach(BreathingPreset.allCases) { preset in

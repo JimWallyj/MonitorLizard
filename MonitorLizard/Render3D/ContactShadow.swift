@@ -119,6 +119,9 @@ final class ContactShadow {
             return
         }
         layer.isHidden = false
+        // Phase 3 step 4: on a window side the shadow turns with the lizard (layers are y-up,
+        // so the angle's sign flips).
+        layer.setAffineTransform(CGAffineTransform(rotationAngle: -pose.screenAngle))
         if pose.view == .side && pose.sideBlend > 0.5 {
             updateOnLedge(pose, strength: strength, liftHeight: liftHeight)
             return
