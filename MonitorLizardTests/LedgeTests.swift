@@ -80,3 +80,51 @@ struct WindowSideTests {
         #expect(abs(up.x) < 0.001 && abs(up.y + 1) < 0.001)
     }
 }
+
+struct CornerTests {
+    let bounds = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let window = ScreenWindow(id: 9, frame: CGRect(x: 400, y: 200, width: 500, height: 400))
+
+    private func surfaces() -> [Ledge] {
+        LedgeFinder.ledges(windows: [window], bottomY: 880, bounds: bounds)
+            + LedgeFinder.sides(windows: [window], bounds: bounds, bottomY: 880)
+    }
+
+    @Test func leftSideLeadsOverTheTopLeftCorner() {
+        let all = surfaces()
+        let left = all.first { $0.angle < 0 }!
+        let links = LedgeFinder.corners(of: left, in: all, windows: [window])
+        #expect(links.count == 1)
+        let link = links[0]
+        #expect(link.sign == 1 && link.x == -200 && link.next.angle == 0)
+        // A point 30 pt past the corner (unfolded) lands 30 pt along the top from its left end.
+        let past = CGPoint(x: link.x + 30, y: left.y - 14)
+        let onTop = CGPoint(x: past.x + link.shift.x, y: past.y + link.shift.y)
+        #expect(abs(onTop.x - 430) < 0.001)
+        #expect(abs(onTop.y - (link.next.y - 14)) < 0.001)
+    }
+
+    @Test func topLeadsDownBothSides() {
+        let all = surfaces()
+        let top = all.first { $0.windowID == 9 && $0.angle == 0 }!
+        let links = LedgeFinder.corners(of: top, in: all, windows: [window])
+        #expect(Set(links.map(\.sign)) == [-1, 1])
+        // Over the top-right corner and 25 pt down the right side.
+        let right = links.first { $0.sign > 0 }!
+        let past = CGPoint(x: right.x + 25, y: top.y - 14)
+        let onSide = CGPoint(x: past.x + right.shift.x, y: past.y + right.shift.y)
+        // Right side: surface x = screen y, so 25 pt below the window's top.
+        #expect(abs(onSide.x - 225) < 0.001)
+        #expect(abs(onSide.y - (right.next.y - 14)) < 0.001)
+    }
+
+    @Test func coveredCornerIsNotALink() {
+        // A window in front covering the top-left corner area.
+        let front = ScreenWindow(id: 1, frame: CGRect(x: 300, y: 120, width: 200, height: 200))
+        let all = LedgeFinder.ledges(windows: [front, window], bottomY: 880, bounds: bounds)
+            + LedgeFinder.sides(windows: [front, window], bounds: bounds, bottomY: 880)
+        if let left = all.first(where: { $0.windowID == 9 && $0.angle < 0 }) {
+            #expect(LedgeFinder.corners(of: left, in: all, windows: [front, window]).isEmpty)
+        }
+    }
+}

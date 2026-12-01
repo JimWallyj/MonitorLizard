@@ -82,12 +82,20 @@ nonisolated struct WanderSimulation {
     /// Side view: the depth line it walks along (set when the side view starts). After a turn
     /// it steers back onto this line instead of staying at the new depth (which reads as floating).
     var laneY: CGFloat?
+    /// Round 2b safety net: how long the head has been walking without getting anywhere, and how
+    /// many times a fresh target was picked because of it (the animator logs it).
+    private var stuckTime: Double = 0
+    private(set) var unstuckCount = 0
     /// Side view (Phase 3 step 2): the stretch of ledge the head may head for. nil = anywhere.
     var walkRangeX: ClosedRange<CGFloat>? {
         didSet {
             // Round 2: a target picked before the ledge got shorter (a window moved over it)
             // must be brought back onto the ledge, or the lizard walks off the end behind the window.
             if let r = walkRangeX, levelWalking { target.x = min(max(target.x, r.lowerBound), r.upperBound) }
+            // Round 2d: and on the walking line in depth (a target left over from before, turned
+            // into the surface's coordinates, could lie far "behind" it: the lizard then pushed
+            // into the depth limit and crawled, then stalled).
+            if walkRangeX != nil, levelWalking, let lane = laneY, waypoints.isEmpty { target.y = lane }
         }
     }
 
@@ -104,11 +112,11 @@ nonisolated struct WanderSimulation {
     }
 
     /// Moves the whole lizard sideways (it rides along when its ledge's window moves).
-    mutating func shift(by dx: CGFloat) {
-        guard dx != 0 else { return }
-        spine = spine.map { CGPoint(x: $0.x + dx, y: $0.y) }
-        target.x += dx
-        waypoints = waypoints.map { CGPoint(x: $0.x + dx, y: $0.y) }
+    mutating func shift(by dx: CGFloat, dy: CGFloat = 0) {
+        guard dx != 0 || dy != 0 else { return }
+        spine = spine.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+        target = CGPoint(x: target.x + dx, y: target.y + dy)
+        waypoints = waypoints.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
     }
     /// Areas wander targets should avoid (e.g. windows, so it doesn't head behind them).
     var obstacles: [CGRect] = []
@@ -185,6 +193,7 @@ nonisolated struct WanderSimulation {
         // Step forward, swaying side to side in time with the stride.
         let distanceMoved = config.walkSpeed * CGFloat(dt)
         let direction = heading + sin(stridePhase) * config.swayAmount
+        let previousHead = head
         let newHead = CGPoint(
             x: min(max(head.x + cos(direction) * distanceMoved, bounds.minX), bounds.maxX),
             y: min(max(head.y + sin(direction) * distanceMoved, bounds.minY), bounds.maxY))
@@ -199,6 +208,15 @@ nonisolated struct WanderSimulation {
             // (drawn higher in the tilted side view), larger y is nearer the viewer (drawn lower,
             // which took the lizard down behind the Dock and off the screen).
             spine[0].y = min(max(spine[0].y, lane - config.ledgeDepth), lane + 3)
+        }
+        // Walking but not getting anywhere (held by a limit)? After a second, pick a new target.
+        let progress = Self.distance(spine[0], previousHead)
+        stuckTime = progress < distanceMoved * 0.3 ? stuckTime + dt : max(stuckTime - dt, 0)
+        if stuckTime > 1.2 {
+            stuckTime = 0
+            unstuckCount += 1
+            waypoints = []
+            target = randomTarget(in: bounds)
         }
         stridePhase = (stridePhase + distanceMoved / config.strideLength * 2 * .pi)
             .truncatingRemainder(dividingBy: 2 * .pi)
@@ -245,13 +263,29 @@ nonisolated struct WanderSimulation {
             if levelWalking {
                 candidate.y = min(max(laneY ?? head.y, area.minY), area.maxY)
                 if let range = walkRangeX {
-                    candidate.x = range.upperBound > range.lowerBound
-                        ? CGFloat.random(in: range, using: &rng) : range.lowerBound
+                    // Round 2b: always somewhere well away along the surface. A target picked
+                    // right next to the head counted as "arrived" at once, over and over, and the
+                    // lizard turned on the spot (walking in place on short surfaces).
+                    candidate.x = Self.awayAlong(range, from: head.x, minimum: 60, using: &rng)
                 }
             }
             if !obstacles.contains(where: { $0.insetBy(dx: -30, dy: -30).contains(candidate) }) { break }
         }
         return candidate
+    }
+
+    /// A random point of `range` at least `minimum` from `x` (the farther end if none is).
+    static func awayAlong(_ range: ClosedRange<CGFloat>, from x: CGFloat, minimum: CGFloat,
+                          using rng: inout SeededRandom) -> CGFloat {
+        let below = range.lowerBound...max(range.lowerBound, x - minimum)
+        let above = min(range.upperBound, x + minimum)...range.upperBound
+        let belowLength = x - minimum > range.lowerBound ? below.upperBound - below.lowerBound : 0
+        let aboveLength = x + minimum < range.upperBound ? above.upperBound - above.lowerBound : 0
+        guard belowLength + aboveLength > 0 else {
+            return abs(range.lowerBound - x) > abs(range.upperBound - x) ? range.lowerBound : range.upperBound
+        }
+        let pick = CGFloat.random(in: 0...(belowLength + aboveLength), using: &rng)
+        return pick < belowLength ? below.lowerBound + pick : above.lowerBound + (pick - belowLength)
     }
 
     static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {

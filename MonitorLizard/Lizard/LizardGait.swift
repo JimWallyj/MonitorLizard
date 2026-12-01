@@ -96,11 +96,13 @@ nonisolated struct LizardGait {
     }
 
     /// Moves every foot sideways with the lizard (its ledge's window moved).
-    mutating func shift(by dx: CGFloat) {
-        guard dx != 0 else { return }
+    mutating func shift(by dx: CGFloat, dy: CGFloat = 0) {
+        guard dx != 0 || dy != 0 else { return }
         for i in feet.indices {
             feet[i].position.x += dx
+            feet[i].position.y += dy
             feet[i].stepFrom.x += dx
+            feet[i].stepFrom.y += dy
         }
     }
 

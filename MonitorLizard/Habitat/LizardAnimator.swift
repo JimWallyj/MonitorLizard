@@ -34,6 +34,8 @@ final class LizardAnimator: NSObject {
     /// Phase 3 step 4: the angle of the lizard's own coordinates on screen: 0 on the wallpaper,
     /// the glass and ledges; ±90° while on a window side.
     private var simAngle: CGFloat = 0
+    /// Round 2: corners of the current surface the lizard may go over.
+    private var corners: [CornerLink] = []
     nonisolated static let preferSidesKey = "lizardPreferSides"
 
     private var lastLedgeScan: CFTimeInterval = 0
@@ -194,11 +196,26 @@ final class LizardAnimator: NSObject {
         } else if currentLedge != nil || sim.walkRangeX != nil {
             currentLedge = nil
             currentLedgeWindowOrigin = nil
+            corners = []
             lastLedgeScan = 0
             sim.walkRangeX = nil
             setSimAngle(0, &sim)
         }
-        sim.step(by: walkDelta, in: surfaceBounds(stepBounds))
+        // On a surface its own walking range and depth limit hold the lizard; the screen's limits
+        // don't apply (round 2: past a corner the unfolded walk runs beyond them, which left it
+        // walking on the spot).
+        let walkBounds = viewMode == .side ? stepBounds.insetBy(dx: -4000, dy: -4000) : stepBounds
+        let unstuckBefore = sim.unstuckCount
+        sim.step(by: walkDelta, in: surfaceBounds(walkBounds))
+        if sim.unstuckCount != unstuckBefore {
+            let range = sim.walkRangeX.map { "\(Int($0.lowerBound))…\(Int($0.upperBound))" } ?? "none"
+            print("Monitor Lizard: was walking on the spot; new target. head \(Int(sim.head.x)),\(Int(sim.head.y)) "
+                  + "lane \(sim.laneY.map { String(Int($0)) } ?? "none") range \(range) view \(viewMode)")
+        }
+        if viewMode == .side, !moving,
+           let link = corners.first(where: { c in sim.spine.allSatisfy { c.sign * ($0.x - c.x) > 3 } }) {
+            crossCorner(link, &sim)
+        }
         if moving {
             // A move's own route is in charge.
         } else if followEdges && viewMode != .side {
@@ -323,6 +340,14 @@ final class LizardAnimator: NSObject {
         let angle = viewMode == .side ? simAngle : 0
         let screenCenter = Ledge.toScreen(CGPoint(x: center.x, y: viewY), angle: angle)
         pose.screenAngle = angle                       // the renderer turns the lizard inside the view
+        // Round 2: near a corner, fold the body over it and ease the tilt to a straight profile.
+        if viewMode == .side,
+           let c = corners.min(by: { abs(center.x - $0.x) < abs(center.x - $1.x) }),
+           abs(center.x - c.x) < 170 {
+            pose.fold = (c.x - origin.x, c.sign)
+            let u = min(max((abs(center.x - c.x) - 90) / 70, 0), 1)
+            pose.tiltScale = u * u * (3 - 2 * u)
+        }
         let size = renderer.view.frame.size
         renderer.view.setFrameOrigin(CGPoint(x: screenCenter.x - size.width / 2, y: screenCenter.y - size.height / 2))
         FrameTimings.add("pose", CACurrentMediaTime() - placeStart)
@@ -346,9 +371,11 @@ final class LizardAnimator: NSObject {
             if let origin, let old = currentLedgeWindowOrigin {
                 along = Ledge.toSurface(CGPoint(x: origin.x - old.x, y: origin.y - old.y), angle: current.angle).x
             }
+            // (Round 2: part way over a corner counts as still on it.)
+            let slack: CGFloat = corners.isEmpty ? 80 : 220
             let match = surfaces.filter { $0.windowID == current.windowID && $0.angle == current.angle }
                 .min { distanceOutside(center.x + along, $0.xRange) < distanceOutside(center.x + along, $1.xRange) }
-                .flatMap { distanceOutside(center.x + along, $0.xRange) < 80 ? $0 : nil }
+                .flatMap { distanceOutside(center.x + along, $0.xRange) < slack ? $0 : nil }
             if let match {
                 if along != 0 {                     // the window moved: ride along
                     sim.shift(by: along)
@@ -381,7 +408,17 @@ final class LizardAnimator: NSObject {
         if let ledge = currentLedge {
             // Head targets stay well inside the ends, so the turn-arounds happen on the surface.
             let inset = min(70, ledge.length / 3)
-            sim.walkRangeX = (ledge.xRange.lowerBound + inset)...(ledge.xRange.upperBound - inset)
+            var lo = ledge.xRange.lowerBound + inset, hi = ledge.xRange.upperBound - inset
+            // Round 2: where a corner leads on to the next surface, targets may lie beyond it,
+            // so the lizard sometimes walks on over the corner.
+            corners = naturalWalk ? LedgeFinder.corners(of: ledge, in: surfaces, windows: windows) : []
+            for c in corners {
+                let reach = max(c.next.length - 70, 60)
+                if c.sign > 0 { hi = c.x + reach } else { lo = c.x - reach }
+            }
+            sim.walkRangeX = lo...hi
+        } else {
+            corners = []
         }
     }
 
@@ -389,6 +426,20 @@ final class LizardAnimator: NSObject {
         if ledge.windowID == nil { return "the screen bottom at y \(Int(ledge.y))" }
         if ledge.angle == 0 { return "a window top at y \(Int(ledge.y))" }
         return ledge.angle < 0 ? "a window's left side at x \(Int(ledge.y))" : "a window's right side at x \(Int(-ledge.y))"
+    }
+
+    /// Round 2: the whole lizard is over the corner: switch to the next surface's coordinates.
+    /// Nothing moves on screen; the lizard just walks on.
+    private func crossCorner(_ link: CornerLink, _ sim: inout WanderSimulation) {
+        sim.shift(by: link.shift.x, dy: link.shift.y)
+        gait?.shift(by: link.shift.x, dy: link.shift.y)
+        sim.laneY = (sim.laneY ?? sim.head.y) + link.shift.y
+        simAngle = link.next.angle
+        currentLedge = link.next
+        corners = []
+        sim.walkRangeX = nil
+        lastLedgeScan = 0                       // corners and walking range for the new surface
+        print("Monitor Lizard: over the corner onto \(describe(link.next))")
     }
 
     /// Ledges and window sides on screen.
@@ -605,6 +656,7 @@ final class LizardAnimator: NSObject {
         if let r = sim.walkRangeX { sim.walkRangeX = (r.lowerBound + d.x)...(r.upperBound + d.x) }
         lastWindowMove = now
         movedThisTick = true
+        lastLedgeScan = 0                       // round 2: refresh corners for the new position
     }
 
     private func distanceOutside(_ x: CGFloat, _ range: ClosedRange<CGFloat>) -> CGFloat {

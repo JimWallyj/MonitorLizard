@@ -64,6 +64,11 @@ nonisolated struct LizardPose {
     /// Phase 3 step 4: on a window side, how the picture is turned on screen (radians, y-down
     /// maths, as `Ledge.angle`). The lizard and its shadow are turned inside the view.
     var screenAngle: CGFloat = 0
+    /// Round 2: a window corner the body is folded over (x in pose coordinates; sign +1 if the
+    /// surface beyond is toward larger x). Everything past it is turned 90° down over the edge.
+    var fold: (x: CGFloat, sign: CGFloat)?
+    /// Round 2: how much of the side view's 20° tilt to use (0 = straight profile, near a corner).
+    var tiltScale: CGFloat = 1
 
     /// - Parameter gait: planted feet and tail wave (step 3). Without it, the
     ///   legs swing in place as in the 2D drawing.

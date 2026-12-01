@@ -514,7 +514,7 @@ final class RealLizardRig {
         case .side:
             // Natural walk: tilted 20° so the back shows a little, as in a real three-quarter
             // view; that lets the side-to-side bend and the turns read. Otherwise straight profile.
-            let tilt: Float = pose.naturalWalk ? 0.35 : 0
+            let tilt: Float = pose.naturalWalk ? 0.35 * Float(pose.tiltScale) : 0
             // Phase 3 step 3: during a wallpaper ↔ ledge transition the view rolls part way.
             let blend = Float(min(max(pose.sideBlend, 0), 1))
             viewRotation = simd_float3x3(simd_quatf(angle: (-.pi / 2 + tilt) * blend, axis: [1, 0, 0]))
@@ -575,10 +575,39 @@ final class RealLizardRig {
                                    rotation: simd_quatf(carrierRotation),
                                    translation: carrierPosition).matrix
         let viewMatrix = matrix(rotation: viewRotation, translation: .zero)
-        carrier.transform = Transform(matrix: viewMatrix * bodyMatrix)
+
+        // Round 2: folding over a window corner. In the body frame the floor is z = 0 and the
+        // corner is the line x = corner, y any; the surface beyond it drops away 90° (−z).
+        // Each part is turned about that line by how far past the corner it is. Round 2b: the turn
+        // is spread from 8 pt before the corner to 12 pt past it, so the body curves smoothly over
+        // the edge instead of bending square (and stays just outside the window as it does).
+        let foldSign = Float(pose.fold?.sign ?? 1)
+        let foldX = Float(pose.fold?.x ?? 0)
+        func foldAngle(_ x: Float) -> Float {
+            guard pose.fold != nil else { return 0 }
+            // Round 2c: from 14 pt before the corner to 6 pt past it: the real window corner is
+            // rounded, so the body starts curving over earlier and hugs it.
+            let u = min(max((foldSign * (x - foldX) + 14) / 20, 0), 1)
+            return .pi / 2 * u * u * (3 - 2 * u)
+        }
+        func bodyFold(_ angle: Float) -> simd_float4x4 {
+            guard angle != 0 else { return matrix_identity_float4x4 }
+            let c = SIMD3<Float>(foldX * Lizard3DModel.metersPerPoint, 0, 0)
+            let r = matrix(rotation: simd_float3x3(simd_quatf(angle: foldSign * angle, axis: [0, 1, 0])), translation: .zero)
+            return matrix(rotation: matrix_identity_float3x3, translation: c) * r
+                * matrix(rotation: matrix_identity_float3x3, translation: -c)
+        }
+        let foldAxis = simd_normalize(carrierRotation.transpose * SIMD3<Float>(0, 1, 0))   // model space
+        func modelFold(_ angle: Float) -> simd_float3x3 {
+            simd_float3x3(simd_quatf(angle: foldSign * angle, axis: foldAxis))
+        }
+        let pelvisFold = foldAngle(point(at: pelvisPoints).x)
+        carrier.transform = Transform(matrix: viewMatrix * bodyFold(pelvisFold) * bodyMatrix)
 
         // 3. Turn each body and tail bone to follow the path.
         var globals = restGlobal
+        var boneArc = [Int: Float]()
+        for bone in chain { boneArc[bone.joint] = bone.midArc }
         var yaw = [Int: Float]()
         for bone in chain {
             var desired = headingTowardHead(at: bone.midArc * ppu)
@@ -596,9 +625,28 @@ final class RealLizardRig {
         }
 
         // 3a'. Natural walk: the tail slopes down from the hips and lies along the ground.
+        //      Worked out as if the surfaces were laid flat; the fold below then carries the
+        //      drooped tail over a corner with the rest of the body (round 2d).
         if pose.naturalWalk {
             let floorHeight = floorUp + crouch - bodyRise / ppu
             dropTail(toFloorAt: floorHeight, pointsPerUnit: ppu, globals: &globals)
+        }
+
+        // 3a''. Round 2: fold the body over a window corner. Each body and tail bone is turned by
+        //       how far past the corner it is (relative to the hips, which the carrier already
+        //       folds); every bone keeps its place in the chain, so the body wraps over the edge.
+        if pose.fold != nil {
+            let flat = globals
+            for i in order {
+                let parentNew = parents[i].map { globals[$0] } ?? matrix_identity_float4x4
+                let local = parents[i].map { flat[$0].inverse * flat[i] } ?? flat[i]
+                var g = parentNew * local
+                if let arc = boneArc[i] {
+                    let extra = foldAngle(point(at: arc * ppu).x) - pelvisFold
+                    g = matrix(rotation: modelFold(extra) * rotation(flat[i]), translation: position(g))
+                }
+                globals[i] = g
+            }
         }
 
         // 3a. Side view, natural walk: head carried low and forward, nodding gently with each step.
@@ -645,10 +693,18 @@ final class RealLizardRig {
             var target = inverseRotation * (footScene - carrierPosition) / scale
             let height = leg.restEndUp + crouch + Float(foot.lift) / ppu
             target += up * (height - simd_dot(target, up))
+            // Round 2: a foot past the corner is folded onto the surface beyond.
+            var face = matrix_identity_float3x3
+            let footFold = foldAngle(Float(foot.foot.x)) - pelvisFold
+            if footFold != 0 {
+                let folded = bodyMatrix.inverse * bodyFold(footFold) * bodyMatrix * SIMD4<Float>(target, 1)
+                target = SIMD3(folded.x, folded.y, folded.z)
+                face = modelFold(footFold)
+            }
             // Natural walk: a lifted foot hangs loose, toes drooping toward the ground.
             let droop: Float = pose.naturalWalk && pose.liftHeight > 0
                 ? 0.95 * min(max(Float(foot.lift / pose.liftHeight), 0), 1) : 0
-            solveLeg(leg, target: target, footYaw: yaw[leg.body] ?? 0, droop: droop, globals: &globals)
+            solveLeg(leg, target: target, footYaw: yaw[leg.body] ?? 0, droop: droop, face: face, globals: &globals)
         }
 
         // 4b. Tongue, at the mouth of the (possibly turned) head.
@@ -733,7 +789,11 @@ final class RealLizardRig {
     private var plantedOutOfReach = 0
 
     private func solveLeg(_ leg: Leg, target: SIMD3<Float>, footYaw: Float, droop: Float = 0,
+                          face: simd_float3x3 = matrix_identity_float3x3,
                           globals: inout [simd_float4x4]) {
+        // `face`: turns the leg's frame onto the surface the foot is on (round 2: past a corner).
+        let faceUp = face * up
+        let outward = face * leg.outward
         let a = position(globals[leg.root])
         let toTarget = target - a
         let rawDistance = simd_length(toTarget)
@@ -750,8 +810,8 @@ final class RealLizardRig {
         let direction = toTarget / rawDistance
         let along = (leg.upper * leg.upper - leg.lower * leg.lower + d * d) / (2 * d)
         let height = sqrt(max(leg.upper * leg.upper - along * along, 0))
-        var bend = leg.outward - direction * simd_dot(leg.outward, direction)
-        bend = simd_length(bend) > 0.000_1 ? simd_normalize(bend) : leg.outward
+        var bend = outward - direction * simd_dot(outward, direction)
+        bend = simd_length(bend) > 0.000_1 ? simd_normalize(bend) : outward
         let knee = a + direction * along + bend * height
         let reachedTarget = a + direction * d
 
@@ -768,14 +828,14 @@ final class RealLizardRig {
 
         // Hand/foot stays flat and lined up with the body, so the toes don't swivel with the shin.
         let ankle = position(globals[leg.mid] * restLocal[leg.end])
-        var level = simd_float3x3(simd_quatf(angle: footYaw, axis: up)) * rotation(restGlobal[leg.end])
+        var level = face * simd_float3x3(simd_quatf(angle: footYaw, axis: up)) * rotation(restGlobal[leg.end])
         if droop > 0.001 {
             // Tip the toes down: turn about the horizontal axis across the foot
             // (the bone runs along its own Y axis, toward the toes).
             let toes = level.columns.1
-            let flatToes = toes - up * simd_dot(toes, up)
+            let flatToes = toes - faceUp * simd_dot(toes, faceUp)
             if simd_length(flatToes) > 0.001 {
-                let across = simd_normalize(simd_cross(up, simd_normalize(flatToes)))
+                let across = simd_normalize(simd_cross(faceUp, simd_normalize(flatToes)))
                 level = simd_float3x3(simd_quatf(angle: droop, axis: across)) * level
             }
         }

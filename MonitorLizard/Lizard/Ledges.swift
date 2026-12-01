@@ -41,7 +41,62 @@ nonisolated struct Ledge: Equatable, Sendable {
     }
 }
 
+/// Phase 3 step 4 round 2: where the lizard can go over a window corner from its surface to the
+/// next one (a side and the top edge of the same window). The lizard walks straight on through the
+/// corner as if the two surfaces were unfolded into one strip; the picture folds it over the corner.
+nonisolated struct CornerLink: Equatable, Sendable {
+    /// The corner, along the current surface (its coordinates).
+    let x: CGFloat
+    /// +1 if the corner is at the far (larger-x) end of the current surface, −1 at the near end.
+    let sign: CGFloat
+    /// The surface on the other side of the corner.
+    let next: Ledge
+    /// Add this to the lizard's coordinates once it's fully over the corner, to get the next
+    /// surface's coordinates (it keeps walking the same way).
+    let shift: CGPoint
+}
+
 nonisolated enum LedgeFinder {
+
+    /// Corners of `surface` that lead onto another surface of the same window: both surfaces must
+    /// reach the corner (not cut short by a window in front, the menu bar or the screen edge).
+    static func corners(of surface: Ledge, in surfaces: [Ledge], windows: [ScreenWindow],
+                        tolerance: CGFloat = 2) -> [CornerLink] {
+        guard let id = surface.windowID, let f = windows.first(where: { $0.id == id })?.frame else { return [] }
+        func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= tolerance }
+        func find(_ angle: CGFloat, _ test: (Ledge) -> Bool) -> Ledge? {
+            surfaces.first { $0.windowID == id && $0.angle == angle && test($0) }
+        }
+        var links: [CornerLink] = []
+        switch surface.angle {
+        case 0:                                                      // a window top
+            if near(surface.xRange.lowerBound, f.minX),
+               let left = find(-.pi / 2, { near($0.xRange.upperBound, -f.minY) }) {
+                // Walking left off the top, down the left side (which runs "up" as x grows).
+                links.append(CornerLink(x: f.minX, sign: -1, next: left,
+                                        shift: CGPoint(x: -f.minY - f.minX, y: left.y - surface.y)))
+            }
+            if near(surface.xRange.upperBound, f.maxX),
+               let right = find(.pi / 2, { near($0.xRange.lowerBound, f.minY) }) {
+                links.append(CornerLink(x: f.maxX, sign: 1, next: right,
+                                        shift: CGPoint(x: f.minY - f.maxX, y: right.y - surface.y)))
+            }
+        case let a where a < 0:                                      // left side, top end
+            if near(surface.xRange.upperBound, -f.minY),
+               let top = find(0, { near($0.xRange.lowerBound, f.minX) }) {
+                links.append(CornerLink(x: -f.minY, sign: 1, next: top,
+                                        shift: CGPoint(x: f.minX + f.minY, y: top.y - surface.y)))
+            }
+        default:                                                     // right side, top end
+            if near(surface.xRange.lowerBound, f.minY),
+               let top = find(0, { near($0.xRange.upperBound, f.maxX) }) {
+                links.append(CornerLink(x: f.minY, sign: -1, next: top,
+                                        shift: CGPoint(x: f.maxX - f.minY, y: top.y - surface.y)))
+            }
+        }
+        return links
+    }
+
 
     /// - Parameters:
     ///   - windows: app windows, front to back (as `WindowScanner` returns them).
