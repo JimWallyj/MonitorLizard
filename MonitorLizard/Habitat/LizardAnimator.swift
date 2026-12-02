@@ -63,6 +63,9 @@ final class LizardAnimator: NSObject {
     private enum ScreenEdge { case left, right, top, bottom }
     private var move = Move.none
     private var requestedView: LizardView = .top
+    /// Phase 4 step 1: the lizard chooses where to go (View menu "Auto").
+    private var brain = BehaviourBrain()
+    private var autoChoose = true
     private var sideBlend: CGFloat = 1
     private var moving: Bool { if case .none = move { return false } else { return true } }
     private var falling: Bool { if case .falling = move { return true } else { return false } }
@@ -152,7 +155,8 @@ final class LizardAnimator: NSObject {
         if let simulation { place(simulation, force: true) }
     }
 
-    func setTestOptions(view: LizardView, forceLook: Bool, followEdges: Bool) {
+    /// `view` nil = Auto: the lizard chooses where to go itself (Phase 4).
+    func setTestOptions(view: LizardView?, forceLook: Bool, followEdges: Bool) {
         if followEdges != self.followEdges {
             self.followEdges = followEdges
             if !followEdges {                       // switched off: drop any route
@@ -160,11 +164,15 @@ final class LizardAnimator: NSObject {
                 followedWindow = nil
             }
         }
-        guard view != requestedView || forceLook != self.forceLook else { return }
-        requestedView = view
+        let auto = view == nil
+        let newView = view ?? requestedView
+        guard newView != requestedView || forceLook != self.forceLook || auto != autoChoose else { return }
+        if auto && !autoChoose { brain = BehaviourBrain(startingIn: newView) }
+        autoChoose = auto
+        requestedView = newView
         // Before the lizard is out, or with the 2D stand-in, switch at once; otherwise it moves
         // there (Phase 3 step 3).
-        if simulation == nil { viewMode = view }
+        if simulation == nil { viewMode = newView }
         self.forceLook = forceLook
         if let simulation { place(simulation, force: true) }
     }
@@ -187,6 +195,17 @@ final class LizardAnimator: NSObject {
         // developer on 2026-11-25 after trying the half-speed test. Tongue, breathing and head
         // movements keep their own tuned speeds.
         let walkDelta = deltaTime * Self.walkTimeScale
+        if autoChoose, simulation != nil {
+            // Phase 4 step 1: stay a while, then choose somewhere new.
+            brain.config.speedUp = UserDefaults.standard.bool(forKey: BehaviourBrain.fastKey) ? 6 : 1
+            let before = brain.wanted
+            if brain.update(current: viewMode, isMoving: moving, deltaTime: deltaTime) {
+                print("Monitor Lizard: decided to go to \(placeName(brain.wanted))")
+            } else if brain.wanted != before {
+                print("Monitor Lizard: change of plan: staying on \(placeName(brain.wanted)) instead of going to \(placeName(before))")
+            }
+            requestedView = brain.wanted
+        }
         let stepBounds = planMove(&sim, bounds: bounds, now: now, deltaTime: deltaTime)
         sim.levelWalking = viewMode == .side
         if viewMode == .side { if sim.laneY == nil { sim.laneY = sim.head.y } } else { sim.laneY = nil }
@@ -459,6 +478,14 @@ final class LizardAnimator: NSObject {
         }
     }
 
+    private func placeName(_ view: LizardView) -> String {
+        switch view {
+        case .top:   "the wallpaper"
+        case .side:  "a ledge or window side"
+        case .belly: "the glass"
+        }
+    }
+
     private func describe(_ ledge: Ledge) -> String {
         if ledge.windowID == nil { return "the screen bottom at y \(Int(ledge.y))" }
         if ledge.angle == 0 { return "a window top at y \(Int(ledge.y))" }
@@ -686,7 +713,13 @@ final class LizardAnimator: NSObject {
     /// Top view: head for the nearest ledge or window side, lining up along it just outside its edge.
     private func startToLedge(_ sim: inout WanderSimulation, bounds: CGRect) {
         let (_, surfaces) = scanSurfaces(bounds: bounds)
-        guard let ledge = LedgeFinder.nearest(to: sim.head, in: preferred(surfaces)) else {
+        // Phase 4: choosing for itself, it picks any surface (nearer ones more likely);
+        // chosen from the View menu, it takes the nearest.
+        let candidates = preferred(surfaces)
+        let pick = autoChoose
+            ? LedgeFinder.choose(near: sim.head, in: candidates, random: Double.random(in: 0..<1))
+            : LedgeFinder.nearest(to: sim.head, in: candidates)
+        guard let ledge = pick else {
             // Step 5c: nowhere to climb: stay on the wallpaper and look again in a few seconds
             // (switching straight to the side view made it jump).
             quietUntil = CACurrentMediaTime() + 4

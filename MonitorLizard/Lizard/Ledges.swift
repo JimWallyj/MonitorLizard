@@ -179,6 +179,22 @@ nonisolated enum LedgeFinder {
         ledges.min { score($0, point) < score($1, point) }
     }
 
+    /// Phase 4: pick a surface to climb at random, nearer ones more likely (`random` in 0..<1).
+    /// The screen bottom is a little less likely than window edges.
+    static func choose(near point: CGPoint, in ledges: [Ledge], random: Double) -> Ledge? {
+        guard !ledges.isEmpty else { return nil }
+        let weights = ledges.map { ledge -> Double in
+            let w = exp(-Double(score(ledge, point)) / 500)
+            return ledge.windowID == nil ? w * 0.6 : w
+        }
+        var r = random * weights.reduce(0, +)
+        for (ledge, w) in zip(ledges, weights) {
+            if r < w { return ledge }
+            r -= w
+        }
+        return ledges.last
+    }
+
     private static func score(_ ledge: Ledge, _ screenPoint: CGPoint) -> CGFloat {
         let p = Ledge.toSurface(screenPoint, angle: ledge.angle)
         let outside = max(ledge.xRange.lowerBound - p.x, 0) + max(p.x - ledge.xRange.upperBound, 0)

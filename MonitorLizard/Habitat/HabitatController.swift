@@ -65,8 +65,9 @@ final class HabitatController: HabitatPresenting {
         RendererKind(rawValue: UserDefaults.standard.string(forKey: RendererKind.storageKey) ?? "") ?? .canvas2D
     }
 
-    private var currentView: LizardView {
-        LizardView(rawValue: UserDefaults.standard.string(forKey: LizardView.storageKey) ?? "") ?? .top
+    /// nil = Auto (the lizard chooses; the default).
+    private var currentView: LizardView? {
+        LizardView(rawValue: UserDefaults.standard.string(forKey: LizardView.storageKey) ?? "")
     }
 
     private var currentPreset: PerformancePreset {

@@ -11,7 +11,8 @@ import SwiftUI
 struct ContentView: View {
     @Environment(LizardController.self) private var controller
     @AppStorage(RendererKind.storageKey) private var rendererRaw = RendererKind.canvas2D.rawValue
-    @AppStorage(LizardView.storageKey) private var viewRaw = LizardView.top.rawValue
+    @AppStorage(LizardView.storageKey) private var viewRaw = "auto"
+    @AppStorage(BehaviourBrain.fastKey) private var fastChoices = false
     @AppStorage(LizardView.forceLookKey) private var forceLook = false
     @AppStorage(WindowScanner.followEdgesKey) private var followEdges = false
     @AppStorage(PerformancePreset.storageKey) private var presetRaw = PerformancePreset.lowFPS.rawValue
@@ -60,12 +61,15 @@ struct ContentView: View {
             .pickerStyle(.menu)
 
             Picker("View (test)", selection: $viewRaw) {
+                Text("Auto (lizard chooses)").tag("auto")
                 ForEach(LizardView.allCases) { view in
                     Text(view.displayName).tag(view.rawValue)
                 }
             }
             .pickerStyle(.menu)
 
+            Toggle("Fast choices (test)", isOn: $fastChoices)
+                .disabled(viewRaw != "auto")
             Toggle("Look at me (test)", isOn: $forceLook)
             Toggle("Follow window edges (test)", isOn: $followEdges)
 
