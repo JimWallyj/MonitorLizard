@@ -31,6 +31,15 @@ final class LizardAnimator: NSObject {
     // Phase 3 step 2: the ledge the lizard walks along in side view.
     private var currentLedge: Ledge?
     private var currentLedgeWindowOrigin: CGPoint?
+    /// Step 5b: the window's size when the lizard got on (a big shrink = minimising: the surface is going).
+    private var currentLedgeWindowSize: CGSize?
+    /// Step 5c: the window's frame last frame (a sudden change = minimising, maximising, closing).
+    private var currentLedgeLastFrame: CGRect?
+    /// Step 5c: after a fall (or when there's nowhere to climb), stay on the wallpaper until then.
+    private var quietUntil: CFTimeInterval = 0
+    /// Step 5c: falling from a window side also carries it away from the window (screen points).
+    private var fallAway: CGPoint = .zero
+    private var fallAwayDirection: CGPoint = .zero
     /// Phase 3 step 4: the angle of the lizard's own coordinates on screen: 0 on the wallpaper,
     /// the glass and ledges; ±90° while on a window side.
     private var simAngle: CGFloat = 0
@@ -49,12 +58,16 @@ final class LizardAnimator: NSObject {
         case rolling(toSide: Bool, progress: Double, direction: CGFloat)
         case offEdge(next: LizardView, edge: ScreenEdge)        // walking off the screen
         case onEdge                                             // walking back on
+        case falling(progress: Double)                          // step 5: dropped off a surface
     }
     private enum ScreenEdge { case left, right, top, bottom }
     private var move = Move.none
     private var requestedView: LizardView = .top
     private var sideBlend: CGFloat = 1
     private var moving: Bool { if case .none = move { return false } else { return true } }
+    private var falling: Bool { if case .falling = move { return true } else { return false } }
+    /// Phase 3 step 5: how far (points, down the screen) the lizard has dropped while falling.
+    private var fallDrop: CGFloat = 0
     private var movedThisTick = false
     /// Test switch (Phase 3): the natural side-view walk, read from UserDefaults.
     private var naturalWalk: Bool {
@@ -191,11 +204,18 @@ final class LizardAnimator: NSObject {
         sim.config.maxBend = naturalWalk ? 0.3 : nil        // ~17° per joint: no hairpin folds
         movedThisTick = false
         if viewMode == .side {
-            followLedgeWindow(&sim, now: now)
-            updateLedge(&sim, now: now, bounds: bounds)
+            // Step 5e: while falling, keep the surface it fell from (the fall is drawn against it),
+            // but stop following its window or looking for others. (Treating a fall as "not in side
+            // view" cleared the surface on the first frame: the lizard slid off and then jumped.)
+            if !falling {
+                followLedgeWindow(&sim, now: now)
+                updateLedge(&sim, now: now, bounds: bounds)
+            }
         } else if currentLedge != nil || sim.walkRangeX != nil {
             currentLedge = nil
             currentLedgeWindowOrigin = nil
+            currentLedgeWindowSize = nil
+            currentLedgeLastFrame = nil
             corners = []
             lastLedgeScan = 0
             sim.walkRangeX = nil
@@ -249,6 +269,11 @@ final class LizardAnimator: NSObject {
             wantedConfig.stepDuration = 0.32          // round 11: was 0.42
             // (Round 7's shorter side-view steps removed in round 10: the reach check now
             // keeps planted feet within reach.)
+        }
+        if falling {
+            // Step 5: scrambling legs while it falls: quick, short steps.
+            wantedConfig.stepDuration = 0.1
+            wantedConfig.stepTrigger *= 0.4
         }
         var gait: LizardGait
         if var existing = self.gait, existing.retune(wantedConfig) {
@@ -338,7 +363,11 @@ final class LizardAnimator: NSObject {
         }
         // Phase 3 step 4: on a window side the whole picture is turned ±90° on screen.
         let angle = viewMode == .side ? simAngle : 0
-        let screenCenter = Ledge.toScreen(CGPoint(x: center.x, y: viewY), angle: angle)
+        var screenCenter = Ledge.toScreen(CGPoint(x: center.x, y: viewY), angle: angle)
+        screenCenter.y += fallDrop                     // step 5: falling
+        screenCenter.x += fallAway.x
+        screenCenter.y += fallAway.y
+
         pose.screenAngle = angle                       // the renderer turns the lizard inside the view
         // Round 2: near a corner, fold the body over it and ease the tilt to a straight profile.
         if viewMode == .side,
@@ -383,6 +412,11 @@ final class LizardAnimator: NSObject {
                 }
                 currentLedge = match
                 currentLedgeWindowOrigin = origin
+            } else if !moving {
+                // Step 5: its surface has gone (window closed, minimised or moved away): it drops
+                // a little way, scrambling, and lands on the wallpaper below.
+                startFall(&sim)
+                return
             } else {
                 currentLedge = nil
             }
@@ -401,8 +435,11 @@ final class LizardAnimator: NSObject {
                 gait = nil                          // feet are rebuilt under the body
             }
             sim.laneY = sim.head.y
+            alignLane(&sim, to: ledge)
             currentLedge = ledge
             currentLedgeWindowOrigin = ledge.windowID.flatMap { id in windows.first { $0.id == id }?.frame.origin }
+            currentLedgeWindowSize = ledge.windowID.flatMap { id in windows.first { $0.id == id }?.frame.size }
+            currentLedgeLastFrame = nil
             print("Monitor Lizard: on \(describe(ledge)) (\(Int(ledge.length)) pt long); \(surfaces.count) surfaces found")
         }
         if let ledge = currentLedge {
@@ -428,6 +465,37 @@ final class LizardAnimator: NSObject {
         return ledge.angle < 0 ? "a window's left side at x \(Int(ledge.y))" : "a window's right side at x \(Int(-ledge.y))"
     }
 
+    /// Step 5b: put the lizard's walking line just behind `ledge`'s edge (14 pt, where it walks
+    /// after rolling on). In side view y is depth, so nothing moves on screen; but a roll or fall
+    /// back to the wallpaper then starts right at the edge instead of sliding from wherever the
+    /// line happened to be.
+    private func alignLane(_ sim: inout WanderSimulation, to ledge: Ledge) {
+        let want = ledge.y - 14
+        let dy = want - (sim.laneY ?? sim.head.y)
+        guard abs(dy) > 0.01 else { sim.laneY = want; return }
+        sim.shift(by: 0, dy: dy)
+        gait?.shift(by: 0, dy: dy)
+        sim.laneY = want
+    }
+
+    /// Step 5: drop off a surface that has gone. Keeps drawing it against the lost surface's line
+    /// while it falls and rolls (see `.falling` in `planMove`), legs scrambling.
+    private func startFall(_ sim: inout WanderSimulation) {
+        if let ledge = currentLedge { alignLane(&sim, to: ledge) }
+        // From a window side it pushes off away from the window (its back's direction).
+        let angle = currentLedge?.angle ?? 0
+        fallAwayDirection = angle == 0 ? .zero : Ledge.toScreen(CGPoint(x: 0, y: -1), angle: angle)
+        fallAway = .zero
+        move = .falling(progress: 0)
+        fallDrop = 0
+        corners = []
+        sim.walkRangeX = nil
+        // Keep walking (scrambling) straight on while it falls.
+        let ahead = CGPoint(x: sim.head.x + cos(sim.heading) * 80, y: sim.laneY ?? sim.head.y)
+        sim.follow([ahead])
+        print("Monitor Lizard: its surface went away; falling")
+    }
+
     /// Round 2: the whole lizard is over the corner: switch to the next surface's coordinates.
     /// Nothing moves on screen; the lizard just walks on.
     private func crossCorner(_ link: CornerLink, _ sim: inout WanderSimulation) {
@@ -436,6 +504,7 @@ final class LizardAnimator: NSObject {
         sim.laneY = (sim.laneY ?? sim.head.y) + link.shift.y
         simAngle = link.next.angle
         currentLedge = link.next
+        currentLedgeWindowSize = nil            // re-measured on the next frame (same window)
         corners = []
         sim.walkRangeX = nil
         lastLedgeScan = 0                       // corners and walking range for the new surface
@@ -486,9 +555,10 @@ final class LizardAnimator: NSObject {
         let offScreenBounds = bounds.insetBy(dx: -320, dy: -320)
         switch move {
         case .none:
-            guard requestedView != viewMode else { return bounds }
+            guard requestedView != viewMode, now >= quietUntil else { return bounds }
             switch viewMode {
             case .side:                                   // first roll back onto the wallpaper
+                if let ledge = currentLedge { alignLane(&sim, to: ledge) }
                 let direction: CGFloat = cos(sim.heading) >= 0 ? 1 : -1
                 keepWalkingAlongLedge(&sim, direction: direction)
                 move = .rolling(toSide: false, progress: 0, direction: direction)
@@ -510,6 +580,8 @@ final class LizardAnimator: NSObject {
             sim.laneY = sim.head.y
             currentLedge = ledge
             currentLedgeWindowOrigin = ledge.windowID.flatMap { WindowScanner.frame(ofWindow: $0)?.origin }
+            currentLedgeWindowSize = ledge.windowID.flatMap { WindowScanner.frame(ofWindow: $0)?.size }
+            currentLedgeLastFrame = nil
             lastLedgeScan = now
             let inset = min(70, ledge.length / 3)
             sim.levelWalking = true
@@ -568,6 +640,41 @@ final class LizardAnimator: NSObject {
         case .onEdge:
             if !sim.isFollowingRoute { move = .none }
             return offScreenBounds
+
+        case .falling(let progress):
+            let duration = 0.6
+            let next = min(progress + deltaTime / duration, 1)
+            let t = next * duration
+            fallDrop = CGFloat(0.5 * 330 * t * t)               // ≈ 60 pt by the end
+            let away = CGFloat(1 - (1 - next) * (1 - next)) * 25  // pushes off, slowing (window sides)
+            fallAway = CGPoint(x: fallAwayDirection.x * away, y: fallAwayDirection.y * away)
+            let eased = CGFloat(next * next * (3 - 2 * next))
+            sideBlend = 1 - eased                               // rolls onto its back… onto the wallpaper
+            if next < 1 {
+                move = .falling(progress: next)
+                return bounds.insetBy(dx: -4000, dy: -4000)
+            }
+            // Landed: on the wallpaper, in top view, where it fell to.
+            viewMode = .top
+            sideBlend = 1
+            sim.levelWalking = false
+            sim.walkRangeX = nil
+            sim.laneY = nil
+            setSimAngle(0, &sim)
+            // Top view: the view sits on the lizard's centre; carry the drop into its position.
+            let landed = CGPoint(x: fallAway.x, y: fallDrop + fallAway.y)
+            fallDrop = 0
+            fallAway = .zero
+            sim.shift(by: landed.x, dy: landed.y)
+            gait?.shift(by: landed.x, dy: landed.y)
+            quietUntil = CACurrentMediaTime() + 8              // stays on the wallpaper a while
+
+            currentLedge = nil
+            currentLedgeWindowOrigin = nil
+            corners = []
+            move = .none
+            print("Monitor Lizard: landed on the wallpaper")
+            return bounds
         }
     }
 
@@ -580,7 +687,9 @@ final class LizardAnimator: NSObject {
     private func startToLedge(_ sim: inout WanderSimulation, bounds: CGRect) {
         let (_, surfaces) = scanSurfaces(bounds: bounds)
         guard let ledge = LedgeFinder.nearest(to: sim.head, in: preferred(surfaces)) else {
-            viewMode = requestedView                       // nowhere to go: just switch
+            // Step 5c: nowhere to climb: stay on the wallpaper and look again in a few seconds
+            // (switching straight to the side view made it jump).
+            quietUntil = CACurrentMediaTime() + 4
             return
         }
         let inset = min(110, ledge.length / 2.5)
@@ -644,6 +753,34 @@ final class LizardAnimator: NSObject {
     private func followLedgeWindow(_ sim: inout WanderSimulation, now: CFTimeInterval) {
         guard let ledge = currentLedge, let id = ledge.windowID, let old = currentLedgeWindowOrigin,
               let frame = WindowScanner.frame(ofWindow: id) else { return }
+        if let size = currentLedgeWindowSize {
+            if frame.width < size.width * 0.75 || frame.height < size.height * 0.75 {
+                // Step 5b: shrinking fast (minimising to the Dock, or closing): don't ride along, drop.
+                if !moving { startFall(&sim) }
+                return
+            }
+        } else {
+            currentLedgeWindowSize = frame.size
+        }
+        if let last = currentLedgeLastFrame, last != frame, NSEvent.pressedMouseButtons & 1 == 0 {
+            // Step 5f: the window moved or changed size with no mouse button held: that's the system
+            // animating it (minimising, maximising, closing, tiling), not you dragging it. Drop off now
+            // (riding along for the first frames of a minimise looked like a sudden skip).
+            if !moving { startFall(&sim) }
+            return
+        }
+        if let last = currentLedgeLastFrame {
+            // Step 5c: a sudden change in one frame is the system animating the window (minimising
+            // toward the Dock, maximising or restoring), not you dragging it: drop off at once.
+            let sizeJump = abs(frame.width - last.width) > last.width * 0.08
+                || abs(frame.height - last.height) > last.height * 0.08
+            let moveJump = hypot(frame.minX - last.minX, frame.minY - last.minY) > 80
+            if sizeJump || moveJump {
+                if !moving { startFall(&sim) }
+                return
+            }
+        }
+        currentLedgeLastFrame = frame
         let delta = CGPoint(x: frame.minX - old.x, y: frame.minY - old.y)
         guard delta != .zero else { return }
         let d = Ledge.toSurface(delta, angle: ledge.angle)       // along the edge (x) and across it (y)
