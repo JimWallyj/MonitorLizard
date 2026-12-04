@@ -13,6 +13,7 @@ struct ContentView: View {
     @AppStorage(RendererKind.storageKey) private var rendererRaw = RendererKind.canvas2D.rawValue
     @AppStorage(LizardView.storageKey) private var viewRaw = "auto"
     @AppStorage(BehaviourBrain.fastKey) private var fastChoices = false
+    @AppStorage(RestBehaviour.testKey) private var restTest = "normal"
     @AppStorage(LizardView.forceLookKey) private var forceLook = false
     @AppStorage(WindowScanner.followEdgesKey) private var followEdges = false
     @AppStorage(PerformancePreset.storageKey) private var presetRaw = PerformancePreset.lowFPS.rawValue
@@ -70,6 +71,12 @@ struct ContentView: View {
 
             Toggle("Fast choices (test)", isOn: $fastChoices)
                 .disabled(viewRaw != "auto")
+            Picker("Rests (test)", selection: $restTest) {
+                Text("Normal").tag("normal")
+                Text("Always bask").tag("bask")
+                Text("Always look around").tag("look")
+            }
+            .pickerStyle(.menu)
             Toggle("Look at me (test)", isOn: $forceLook)
             Toggle("Follow window edges (test)", isOn: $followEdges)
 

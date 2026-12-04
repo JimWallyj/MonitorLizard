@@ -66,6 +66,10 @@ final class LizardAnimator: NSObject {
     /// Phase 4 step 1: the lizard chooses where to go (View menu "Auto").
     private var brain = BehaviourBrain()
     private var autoChoose = true
+    /// Phase 4 step 2: basking and looking around when it stops.
+    private var rest = RestBehaviour()
+    private var restHeld = false
+    private var wasWalking = true
     private var sideBlend: CGFloat = 1
     private var moving: Bool { if case .none = move { return false } else { return true } }
     private var falling: Bool { if case .falling = move { return true } else { return false } }
@@ -199,7 +203,7 @@ final class LizardAnimator: NSObject {
             // Phase 4 step 1: stay a while, then choose somewhere new.
             brain.config.speedUp = UserDefaults.standard.bool(forKey: BehaviourBrain.fastKey) ? 6 : 1
             let before = brain.wanted
-            if brain.update(current: viewMode, isMoving: moving, deltaTime: deltaTime) {
+            if brain.update(current: viewMode, isMoving: moving, canLeave: !rest.holdsStill, deltaTime: deltaTime) {
                 print("Monitor Lizard: decided to go to \(placeName(brain.wanted))")
             } else if brain.wanted != before {
                 print("Monitor Lizard: change of plan: staying on \(placeName(brain.wanted)) instead of going to \(placeName(before))")
@@ -207,6 +211,11 @@ final class LizardAnimator: NSObject {
             requestedView = brain.wanted
         }
         let stepBounds = planMove(&sim, bounds: bounds, now: now, deltaTime: deltaTime)
+        if moving, rest.activity != .none || restHeld {
+            // A move or a fall cuts a bask or look-around short; it eases out as it goes.
+            rest.cancel()
+            if restHeld { sim.endRest(); restHeld = false }
+        }
         sim.levelWalking = viewMode == .side
         if viewMode == .side { if sim.laneY == nil { sim.laneY = sim.head.y } } else { sim.laneY = nil }
         if UserDefaults.standard.bool(forKey: WanderSimulation.longRestsKey) {
@@ -251,6 +260,30 @@ final class LizardAnimator: NSObject {
             print("Monitor Lizard: was walking on the spot; new target. head \(Int(sim.head.x)),\(Int(sim.head.y)) "
                   + "lane \(sim.laneY.map { String(Int($0)) } ?? "none") range \(range) view \(viewMode)")
         }
+        // Phase 4 step 2: a stop may become a bask or a look around.
+        switch UserDefaults.standard.string(forKey: RestBehaviour.testKey) ?? "normal" {
+        case "bask":
+            rest.config.baskChance = [.side: 1, .top: 1]
+            rest.config.lookChance = [:]
+        case "look":
+            rest.config.baskChance = [:]
+            rest.config.lookChance = [.side: 1, .top: 1]
+        default:
+            rest.config.baskChance = RestBehaviour.Config().baskChance
+            rest.config.lookChance = RestBehaviour.Config().lookChance
+        }
+        if wasWalking, !sim.isWalking, !moving, !restHeld, rest.lizardStopped(in: viewMode) {
+            sim.holdRest()
+            restHeld = true
+            print("Monitor Lizard: \(rest.activity == .bask ? "basking" : "looking around") on \(placeName(viewMode))")
+        }
+        rest.update(deltaTime: deltaTime)
+        if restHeld, !rest.holdsStill {
+            sim.endRest()
+            restHeld = false
+            print("Monitor Lizard: up and walking again")
+        }
+        wasWalking = sim.isWalking
         if viewMode == .side, !moving,
            let link = corners.first(where: { c in sim.spine.allSatisfy { c.sign * ($0.x - c.x) > 3 } }) {
             crossCorner(link, &sim)
@@ -303,7 +336,7 @@ final class LizardAnimator: NSObject {
         gait.update(with: sim, deltaTime: walkDelta)
         self.gait = gait
         headLook.update(isResting: !sim.isWalking, forceLook: forceLook, deltaTime: deltaTime)
-        tongue.update(isWalking: sim.isWalking, deltaTime: deltaTime)
+        tongue.update(isWalking: sim.isWalking, calm: rest.activity == .bask, deltaTime: deltaTime)
         breathing.update(isResting: !sim.isWalking, deltaTime: deltaTime)
         FrameTimings.add("simulation", CACurrentMediaTime() - tickStart)
 
@@ -323,8 +356,12 @@ final class LizardAnimator: NSObject {
         var pose = LizardPose(sim, gait: gait, relativeTo: origin)
         pose.view = viewMode
         pose.sideBlend = sideBlend
-        pose.lookAtViewer = headLook.amount
-        pose.glance = headLook.glance
+        pose.bask = RestBehaviour.eased(rest.bask)
+        pose.headLift = RestBehaviour.eased(rest.lift)
+        // Basking or looking around takes over the head from the usual glances.
+        let quiet = max(pose.bask, pose.headLift)
+        pose.lookAtViewer = headLook.amount * (1 - quiet)
+        pose.glance = headLook.glance * (1 - quiet) + rest.scan
         if viewMode == .side, let r = currentLedge?.xRange {
             pose.ledgeRange = (r.lowerBound - origin.x)...(r.upperBound - origin.x)
         }
@@ -358,7 +395,7 @@ final class LizardAnimator: NSObject {
         // While resting, skip frames where nothing changed: feet settled,
         // tail still, head still, tongue unchanged.
         let tongueOut = pose.tongue != nil
-        let settled = (gait?.isSettled ?? true) && headLook.isSettled && !tongue.isActive
+        let settled = (gait?.isSettled ?? true) && headLook.isSettled && !tongue.isActive && rest.isSettled
         let now = CACurrentMediaTime()
         if !force, !sim.isWalking, settled, !pointerMoved, lastRestingTongueOut == tongueOut {
             // Only breathing is moving: draw it sparingly (about 5 fps, 10 during a throat burst).

@@ -191,11 +191,15 @@ final class RealLizardRig {
         let outward: SIMD3<Float>    // knee/elbow bend direction (model space)
         let upper: Float, lower: Float
         let restEndUp: Float         // wrist/ankle height above the model's origin, along `up`
+        let side: SIMD3<Float>       // Phase 4: straight out to this leg's side (model space)
+        let isFront: Bool
     }
     private let legs: [Leg]
     /// How far the body is lowered into a walking crouch (model units), so the
     /// legs bend and have room to stride. In the model's standing pose they're nearly straight.
     private let crouch: Float
+    /// Phase 4 step 2: how much further the body sinks when basking, belly pressed down (model units).
+    private let baskDrop: Float
     /// Neck and head joints, and the snout tip in the head's own frame (for the head look).
     private let neck1: Int, neck2: Int, head: Int
     private let snoutTipInHead: SIMD3<Float>
@@ -397,7 +401,7 @@ final class RealLizardRig {
             return Leg(root: r, mid: m, end: e, body: parentList[r] ?? pelvis,
                        poseIndex: poseIndex, outward: outward,
                        upper: simd_length(pos(m) - pos(r)), lower: simd_length(pos(e) - pos(m)),
-                       restEndUp: simd_dot(pos(e), up))
+                       restEndUp: simd_dot(pos(e), up), side: side, isFront: isFront)
         }
         let legList = [
             try makeLeg("UpperArm_R", "Forearm_R", "Hand_R", poseIndex: 0, isLeft: false, isFront: true),
@@ -444,6 +448,12 @@ final class RealLizardRig {
         let hipHeights = legList.map { simd_dot(pos($0.root) - pos($0.end), up) }
         let crouch = (hipHeights.min() ?? 0) * 0.35
         self.crouch = crouch
+        // Basking: down another 48% of the hip height, so the belly rests on the surface.
+        // (Round 2, measured from the model: the belly is 0.135 units above the toes, the hips
+        // 0.161; crouch 35% + 48% of 0.161 = 0.134.)
+        let baskDrop = (hipHeights.min() ?? 0) * 0.48
+        self.baskDrop = baskDrop
+        print(String(format: "Monitor Lizard: basking sinks the body %.1f pt", baskDrop * ppu))
 
         // Stride room (points): how far a planted foot can end up behind or ahead of
         // its rest spot before the leg would have to over-stretch.
@@ -569,8 +579,9 @@ final class RealLizardRig {
         let bodyRise: Float = sideWalk
             ? (0.35 * max(swing.a, swing.b) - 1.2 * Float(pose.walkAmount)) * Float(min(max(pose.sideBlend, 0), 1))
             : 0    // points
+        let baskAmount = Float(min(max(pose.bask, 0), 1))
         let carrierPosition = SIMD3<Float>(pelvisScene.x - offset.x, pelvisScene.y - offset.y,
-                                           -scale * (floorUp + crouch) + bodyRise * Lizard3DModel.metersPerPoint)
+                                           -scale * (floorUp + crouch + baskDrop * baskAmount) + bodyRise * Lizard3DModel.metersPerPoint)
         let bodyMatrix = Transform(scale: SIMD3(repeating: scale),
                                    rotation: simd_quatf(carrierRotation),
                                    translation: carrierPosition).matrix
@@ -628,7 +639,7 @@ final class RealLizardRig {
         //      Worked out as if the surfaces were laid flat; the fold below then carries the
         //      drooped tail over a corner with the rest of the body (round 2d).
         if pose.naturalWalk {
-            let floorHeight = floorUp + crouch - bodyRise / ppu
+            let floorHeight = floorUp + crouch + baskDrop * baskAmount - bodyRise / ppu
             dropTail(toFloorAt: floorHeight, pointsPerUnit: ppu, globals: &globals)
         }
 
@@ -656,8 +667,39 @@ final class RealLizardRig {
             // head level, so the top of the head lines up with the back and the snout points
             // straight ahead (a prowl). Lifting to look around comes with Phase 4.
             let headRotation = rotation(globals[head])
-            raiseNeck(by: -0.6, globals: &globals)
+            // Phase 4 step 2: looking around raises the head and neck back up (a little above the
+            // model's own pose), head still level.
+            // Basking: chin lowered toward the surface.
+            // Round 2: further, so the throat and chin lie on the surface (the neck slopes down from
+            // the shoulders; the head stays level).
+            raiseNeck(by: -0.6 + 0.8 * Float(min(max(pose.headLift, 0), 1)) - 0.35 * baskAmount, globals: &globals)
             globals[head] = matrix(rotation: headRotation, translation: position(globals[head]))
+            // Round 3: the lower jaw slopes up toward the snout (~18°, measured from the model), so a
+            // level head leaves the nose in the air while basking. Tip it down so the jaw lies flat.
+            if baskAmount > 0.001 {
+                pitchHead(by: -0.32 * baskAmount, globals: &globals)
+                // Round 5: stretched out: the head reaches ~6 pt further forward and the neck
+                // lengthens (Neck2 half as far). The neck also lies down: its underside is ~3 pt
+                // higher than the belly in the model, so with the belly down it floated.
+                let along = rotation(globals[head]) * rotation(restGlobal[head]).transpose * forward
+                let flatAlong = simd_normalize(along - up * simd_dot(along, up))
+                // Round 6: further (10 pt), and lower, so the whole underside from the chest to
+                // the snout rests on the surface (the clip showed ~4 pt of light under the head).
+                let reach = flatAlong * (10 * baskAmount / ppu)
+                let down = -up * (baskAmount / ppu)                 // 1 pt, scaled below
+                globals[neck1].columns.3 += SIMD4<Float>(reach * 0.15 + down * 4, 0)
+                globals[neck2].columns.3 += SIMD4<Float>(reach * 0.5 + down * 5, 0)
+                globals[head].columns.3 += SIMD4<Float>(reach + down * 4, 0)
+                // Round 6: the stretched neck also flattens top to bottom (to 80%), not just across.
+                // Squashing pulls its underside up ~1 pt; the lowering above allows for that.
+                for joint in [neck1, neck2] {
+                    let r = rotation(globals[joint])
+                    let k = (0..<3).max { abs(simd_dot(r[$0], up)) < abs(simd_dot(r[$1], up)) }!
+                    var d = SIMD3<Float>(repeating: 1)
+                    d[k] = 1 - 0.2 * baskAmount
+                    globals[joint] = globals[joint] * simd_float4x4(diagonal: SIMD4(d, 1))
+                }
+            }
             let nod = walk * 0.03 * (swing.a - swing.b)                  // gentle nod with each step
             if abs(nod) > 0.0005 { raiseNeck(by: nod, globals: &globals) }
         }
@@ -691,8 +733,15 @@ final class RealLizardRig {
             let foot = pose.legs[poseIndex]
             let footScene = SIMD3<Float>(Float(foot.foot.x), ySign * Float(foot.foot.y), 0) * Lizard3DModel.metersPerPoint
             var target = inverseRotation * (footScene - carrierPosition) / scale
-            let height = leg.restEndUp + crouch + Float(foot.lift) / ppu
+            let height = leg.restEndUp + crouch + baskDrop * baskAmount + Float(foot.lift) / ppu
             target += up * (height - simd_dot(target, up))
+            // Phase 4 step 2: basking: legs sprawled out, front legs to the sides,
+            // back legs out and back alongside the tail (points).
+            if baskAmount > 0.001 {
+                // Round 2: wider, so it shows from above.
+                let sprawl = leg.isFront ? leg.side * 7 + forward * 2 : leg.side * 6 - forward * 7
+                target += sprawl * (baskAmount / ppu)
+            }
             // Round 2: a foot past the corner is folded onto the surface beyond.
             var face = matrix_identity_float3x3
             let footFold = foldAngle(Float(foot.foot.x)) - pelvisFold
@@ -707,9 +756,6 @@ final class RealLizardRig {
             solveLeg(leg, target: target, footYaw: yaw[leg.body] ?? 0, droop: droop, face: face, globals: &globals)
         }
 
-        // 4b. Tongue, at the mouth of the (possibly turned) head.
-        tongue.root.transform = Transform(matrix: globals[head] * mouthInHead)
-        tongue.update(pose.tongueShape)
 
         // 4c. Breathing: swell the ribs and throat along their own sideways and up axes.
         //     Children keep their own positions (locals are worked out from globals below).
@@ -732,7 +778,28 @@ final class RealLizardRig {
             locals.append(Transform(matrix: local))
         }
         model.jointTransforms = locals
+
+        // 4b. Tongue, at the mouth of the head as RealityKit will actually draw it. Round 7: a
+        //     squashed parent (breathing, the basking neck) can't be passed on exactly in a
+        //     Transform (no shear), so the drawn head can sit slightly off `globals[head]`; the
+        //     tongue then looked detached, most of all with the head turned. Rebuild the drawn
+        //     head from the same locals instead.
+        var drawn = [simd_float4x4](repeating: matrix_identity_float4x4, count: locals.count)
+        for i in order {
+            drawn[i] = (parents[i].map { drawn[$0] } ?? matrix_identity_float4x4) * locals[i].matrix
+        }
+        tongue.root.transform = Transform(matrix: drawn[head] * mouthInHead)
+        tongue.update(pose.tongueShape)
         carrier.isEnabled = true
+    }
+
+    /// Round 3: pitches the head alone up (+) or down (−) about its own sideways axis.
+    private func pitchHead(by angle: Float, globals: inout [simd_float4x4]) {
+        let g = globals[head]
+        let turn = rotation(g) * rotation(restGlobal[head]).transpose
+        let side = simd_normalize(turn * left)
+        let q = simd_quatf(angle: angle, axis: -side)
+        globals[head] = matrix(rotation: simd_float3x3(q) * rotation(g), translation: position(g))
     }
 
     /// Pitches Neck1 and Neck2 up by `angle` in all (60% / 40%), about each bone's own

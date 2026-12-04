@@ -75,6 +75,10 @@ nonisolated struct WanderSimulation {
 
     var head: CGPoint { spine[0] }
     var isWalking: Bool { pauseRemaining <= 0 }
+
+    /// Phase 4 step 2: stay stopped until `endRest()` (a bask or a look around).
+    mutating func holdRest() { pauseRemaining = .greatestFiniteMagnitude }
+    mutating func endRest() { pauseRemaining = 0 }
     var isFollowingRoute: Bool { !waypoints.isEmpty }
 
     /// Side view: pick wander targets only to the left or right, so the lizard stays in profile.
@@ -157,6 +161,10 @@ nonisolated struct WanderSimulation {
             return
         }
 
+        // Phase 4 step 2 round 7: on a ledge, only stop while facing along it. Stopping part way
+        // through a U-turn left it facing into the screen; a bask then held it there with its body
+        // hanging out toward the viewer, below the edge.
+        let alongSurface = !levelWalking || abs(cos(heading)) > 0.85
         // Pick a new target on arrival, or if the screen changed size and
         // the old target is now out of reach. Sometimes stop for a look first.
         let area = walkableArea(in: bounds)
@@ -165,7 +173,7 @@ nonisolated struct WanderSimulation {
             if Self.distance(head, waypoints[0]) < config.waypointArrival {
                 waypoints.removeFirst()
                 if waypoints.isEmpty {
-                    if Double.random(in: 0..<1, using: &rng) < config.pauseChance {
+                    if alongSurface, Double.random(in: 0..<1, using: &rng) < config.pauseChance {
                         pauseRemaining = Double.random(in: config.pauseRange, using: &rng)
                     }
                     target = randomTarget(in: bounds)
@@ -177,7 +185,7 @@ nonisolated struct WanderSimulation {
                 target = waypoints[0]
             }
         } else if !area.contains(target) || Self.distance(head, target) < config.arrivalDistance {
-            if area.contains(target), Double.random(in: 0..<1, using: &rng) < config.pauseChance {
+            if area.contains(target), alongSurface, Double.random(in: 0..<1, using: &rng) < config.pauseChance {
                 pauseRemaining = Double.random(in: config.pauseRange, using: &rng)
             }
             target = randomTarget(in: bounds)

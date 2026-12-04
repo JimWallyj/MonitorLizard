@@ -21,15 +21,16 @@ struct BreathingTests {
         #expect(high && lowAfterHigh)
     }
 
-    @Test func throatPumpsWithinFifteenSeconds() {
+    @Test func throatMovesWithTheRibsAndNeverStopsLong() {
         var breathing = Breathing(seed: 5)
-        var pumped = false
-        for _ in 0..<(15 * 20) {
+        var stillFor = 0.0, longestStill = 0.0
+        for _ in 0..<(20 * 20) {                       // 20 s at 20 fps
             breathing.update(isResting: true, deltaTime: 0.05)
-            #expect(breathing.throat >= 0 && breathing.throat <= 1)
-            if breathing.throat > 0.8 { pumped = true }
+            #expect(abs(breathing.throat - breathing.chest * breathing.config.throatShare) < 0.0001)
+            stillFor = breathing.chest == 0 ? stillFor + 0.05 : 0
+            longestStill = max(longestStill, stillFor)
         }
-        #expect(pumped)
+        #expect(longestStill <= 0.7)                   // only the brief rest between breaths
     }
 
     @Test func settlesWhileWalking() {

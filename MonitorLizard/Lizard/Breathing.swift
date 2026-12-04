@@ -7,8 +7,8 @@
 //  • Breathing: a slow cycle (in, out, then a pause), so a resting lizard's
 //    ribs swell and relax. It fades out while walking: monitors breathe
 //    poorly on the move and catch up when they stop.
-//  • Gular pumping: every so often a short burst of quick throat pulses, the
-//    flutter monitors make to push air into their lungs.
+//  • The throat swells with each breath, in step with the ribs (round 4, 2026-12-03:
+//    the separate quick throat bursts were dropped).
 //
 //  The renderer draws breathing-only frames at about 5 fps, and 10 fps during
 //  a throat burst, so a resting lizard stays cheap.
@@ -50,37 +50,34 @@ nonisolated enum BreathingPreset: String, CaseIterable, Identifiable, Sendable {
 
 nonisolated struct Breathing {
 
+    // Phase 4 step 2 round 4 (developer, 2026-12-03): steady breathing at a natural pace, with
+    // no long stops, and the throat swelling together with the ribs. (The separate quick
+    // throat bursts read as rapid, out-of-step breaths and are gone.)
     struct Config {
-        var inhaleTime = 1.3                  // seconds
-        var exhaleTime = 1.6
-        var pauseRange = 0.6...1.8            // between breaths
-        var throatInterval = 4.0...10.0       // seconds between throat bursts while resting
-        var pumpsRange = 4...8                // pulses per burst
-        var pumpFrequency = 2.0               // pulses per second
+        var inhaleTime = 1.6                  // seconds
+        var exhaleTime = 2.0
+        var pauseRange = 0.2...0.6            // brief rest between breaths (~15 breaths a minute)
+        var throatShare: CGFloat = 0.6        // the throat swells this much with each breath
     }
 
     /// Ribs: 0 = breathed out, 1 = full breath in.
     private(set) var chest: CGFloat = 0
-    /// Throat: 0 = relaxed, 1 = fully puffed.
+    /// Throat: 0 = relaxed, 1 = fully puffed. Moves with the ribs.
     private(set) var throat: CGFloat = 0
 
     let config: Config
     private enum Phase { case inhale, exhale, pause }
     private var phase = Phase.pause
-    private var timer: Double = 0.5          // time left in the current phase
-    private var throatTimer: Double
-    private var pumpTime: Double = 0
-    private var pumpsLeft = 0
+    private var timer: Double = 0.3          // time left in the current phase
     private var rng: SeededRandom
 
     init(config: Config = Config(), seed: UInt64 = .random(in: .min ... .max)) {
         self.config = config
         rng = SeededRandom(seed: seed)
-        throatTimer = Double.random(in: 1.0...4.0, using: &rng)
     }
 
-    /// A throat burst is under way (draw more often).
-    var isThroatActive: Bool { pumpsLeft > 0 }
+    /// Kept for the renderer's draw rate: no separate throat bursts any more.
+    var isThroatActive: Bool { false }
 
     mutating func update(isResting: Bool, deltaTime rawDelta: Double) {
         let dt = min(max(rawDelta, 0), 0.1)
@@ -88,8 +85,7 @@ nonisolated struct Breathing {
         guard isResting else {
             // Hold the breath while walking; ease the ribs and throat back.
             chest = max(chest - CGFloat(dt * 2), 0)
-            throat = 0
-            pumpsLeft = 0
+            throat = chest * config.throatShare
             phase = .pause
             timer = 0.3
             return
@@ -114,25 +110,7 @@ nonisolated struct Breathing {
         case .pause:
             chest = 0
         }
-
-        // Throat bursts.
-        if pumpsLeft > 0 {
-            pumpTime += dt
-            let pulse = pumpTime * config.pumpFrequency
-            if pulse >= Double(pumpsLeft) {
-                pumpsLeft = 0
-                throat = 0
-                throatTimer = Double.random(in: config.throatInterval, using: &rng)
-            } else {
-                throat = CGFloat(0.5 - 0.5 * cos(pulse * 2 * .pi))
-            }
-        } else {
-            throatTimer -= dt
-            if throatTimer <= 0 {
-                pumpsLeft = Int.random(in: config.pumpsRange, using: &rng)
-                pumpTime = 0
-            }
-        }
+        throat = chest * config.throatShare
     }
 
     private static func smooth(_ u: Double) -> Double {

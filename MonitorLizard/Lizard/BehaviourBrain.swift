@@ -51,7 +51,9 @@ nonisolated struct BehaviourBrain {
     /// Call every frame. `current` = the view the lizard is in now; `isMoving` = a move between
     /// places (or a fall) is under way. Returns true when it has just made a new choice.
     @discardableResult
-    mutating func update(current: LizardView, isMoving: Bool, deltaTime: Double) -> Bool {
+    /// `canLeave` false (basking, looking around): the stay keeps counting, but it doesn't leave
+    /// until the activity is over.
+    mutating func update(current: LizardView, isMoving: Bool, canLeave: Bool = true, deltaTime: Double) -> Bool {
         guard !isMoving else { return false }
         if current != here {
             // Arrived somewhere (where it chose, or where a fall left it): settle in.
@@ -74,7 +76,7 @@ nonisolated struct BehaviourBrain {
             return false
         }
         timeHere += deltaTime * config.speedUp
-        guard timeHere >= stayFor else { return false }
+        guard timeHere >= stayFor, canLeave else { return false }
         wanted = pickNext(from: current)
         timeHere = 0
         waiting = 0

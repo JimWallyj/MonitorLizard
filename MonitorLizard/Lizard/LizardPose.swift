@@ -69,6 +69,10 @@ nonisolated struct LizardPose {
     var fold: (x: CGFloat, sign: CGFloat)?
     /// Round 2: how much of the side view's 20° tilt to use (0 = straight profile, near a corner).
     var tiltScale: CGFloat = 1
+    /// Phase 4 step 2: 0 = walking posture, 1 = basking (belly down, legs sprawled), eased.
+    var bask: CGFloat = 0
+    /// Phase 4 step 2: 0 = head streamlined, 1 = head and neck raised to look around, eased.
+    var headLift: CGFloat = 0
 
     /// - Parameter gait: planted feet and tail wave (step 3). Without it, the
     ///   legs swing in place as in the 2D drawing.

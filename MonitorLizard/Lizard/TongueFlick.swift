@@ -20,7 +20,7 @@ nonisolated struct TongueFlick {
         var retractTime = 0.3              // seconds to draw back in
         var gapBetweenFlicks = 0.2         // within a burst
         var flicksPerBurst = 1...3
-        var restingInterval = 1.2...3.5    // seconds between bursts while resting
+        var restingInterval = 3.0...8.0    // seconds between bursts while resting (Phase 4: was 1.2…3.5)
         var walkingInterval = 2.5...6.0    // and while walking
         var reachRange: ClosedRange<CGFloat> = 0.55...1.0   // fraction of full length
         var sideBend: ClosedRange<CGFloat> = -0.7...0.7     // radians along the whole tongue
@@ -65,11 +65,12 @@ nonisolated struct TongueFlick {
     /// True while a burst is under way: the tongue needs redrawing every frame.
     var isActive: Bool { phase != .idle }
 
-    mutating func update(isWalking: Bool, deltaTime rawDelta: Double) {
+    /// `calm`: basking: the wait between bursts runs about three times slower.
+    mutating func update(isWalking: Bool, calm: Bool = false, deltaTime rawDelta: Double) {
         let dt = min(max(rawDelta, 0), 0.1)
         switch phase {
         case .idle:
-            timer -= dt
+            timer -= calm ? dt * 0.35 : dt
             if timer <= 0 {
                 flicksLeft = Int.random(in: config.flicksPerBurst, using: &rng)
                 startFlick()
