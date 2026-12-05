@@ -70,6 +70,13 @@ final class LizardAnimator: NSObject {
     private var rest = RestBehaviour()
     private var restHeld = false
     private var wasWalking = true
+    /// Phase 4 step 4: click-to-wake.
+    nonisolated static let clickToWakeKey = "lizardClickToWake"
+    private var bodyOnScreen: [CGPoint] = []        // body points on screen, for the click test
+    private var noticeUntil: CFTimeInterval = 0     // turned to look at the pointer after a click
+    private var noticeHeld = false
+    private var hurryUntil: CFTimeInterval = 0      // hurrying off after a startle
+    private var pendingHurry: CGPoint?              // pointer to hurry away from, once it's up
     private var sideBlend: CGFloat = 1
     private var moving: Bool { if case .none = move { return false } else { return true } }
     private var falling: Bool { if case .falling = move { return true } else { return false } }
@@ -123,6 +130,7 @@ final class LizardAnimator: NSObject {
         self.renderer = Self.makeRenderer(for: kind)
         super.init()
         container.addSubview(renderer.view)
+        (container as? HabitatView)?.onClick = { [weak self] in self?.lizardClicked() }
     }
 
     func start() {
@@ -198,7 +206,12 @@ final class LizardAnimator: NSObject {
         // The walk itself (body, legs, wave, tail, turns, rests) runs at half speed: chosen by the
         // developer on 2026-11-25 after trying the half-speed test. Tongue, breathing and head
         // movements keep their own tuned speeds.
-        let walkDelta = deltaTime * Self.walkTimeScale
+        var walkDelta = deltaTime * Self.walkTimeScale
+        if now < hurryUntil {
+            // Phase 4 step 4: hurrying off after a startle: about 2.5× at first, easing back to its prowl.
+            let left = (hurryUntil - now) / 2.0
+            walkDelta *= 1 + 1.5 * min(max(left, 0), 1)
+        }
         if autoChoose, simulation != nil {
             // Phase 4 step 1: stay a while, then choose somewhere new.
             brain.config.speedUp = UserDefaults.standard.bool(forKey: BehaviourBrain.fastKey) ? 6 : 1
@@ -215,6 +228,10 @@ final class LizardAnimator: NSObject {
             // A move or a fall cuts a bask or look-around short; it eases out as it goes.
             rest.cancel()
             if restHeld { sim.endRest(); restHeld = false }
+        }
+        if moving, pendingHurry != nil || noticeHeld {
+            pendingHurry = nil
+            if noticeHeld { noticeHeld = false; sim.endRest() }
         }
         sim.levelWalking = viewMode == .side
         if viewMode == .side { if sim.laneY == nil { sim.laneY = sim.head.y } } else { sim.laneY = nil }
@@ -288,8 +305,19 @@ final class LizardAnimator: NSObject {
         }
         let wasAsleepActivity = rest.activity == .sleep && rest.stage == .down
         rest.update(deltaTime: deltaTime)
+        if noticeHeld, now >= noticeUntil {
+            // The look at the pointer is over: walk on.
+            noticeHeld = false
+            if !restHeld { sim.endRest() }
+        }
+        if let from = pendingHurry, !rest.holdsStill, !moving {
+            // Up from the startle: hurry away from where it was clicked.
+            pendingHurry = nil
+            hurryAway(from: from, &sim)
+            hurryUntil = now + 2.0
+        }
         if wasAsleepActivity, rest.activity == .sleep, rest.stage != .down { print("Monitor Lizard: waking up") }
-        if restHeld, !rest.holdsStill {
+        if restHeld, !rest.holdsStill, !noticeHeld, pendingHurry == nil {
             sim.endRest()
             restHeld = false
             print("Monitor Lizard: up and walking again")
@@ -346,13 +374,14 @@ final class LizardAnimator: NSObject {
         }
         gait.update(with: sim, deltaTime: walkDelta)
         self.gait = gait
-        headLook.update(isResting: !sim.isWalking, forceLook: forceLook, deltaTime: deltaTime)
+        headLook.update(isResting: !sim.isWalking, forceLook: forceLook || now < noticeUntil, deltaTime: deltaTime)
         tongue.update(isWalking: sim.isWalking, calm: rest.activity == .bask,
                       asleep: rest.activity == .sleep && rest.stage == .down, deltaTime: deltaTime)
         breathing.update(isResting: !sim.isWalking, asleep: rest.isAsleep, deltaTime: deltaTime)
         FrameTimings.add("simulation", CACurrentMediaTime() - tickStart)
 
         place(sim, force: movedThisTick)
+        updateClickable(sim)
         // Full rate while walking or while the tongue is flicking (it's quick).
         // Full rate while walking, flicking the tongue, or riding a window that's being moved.
         let busy = sim.isWalking || tongue.isActive || now - lastWindowMove < 0.5
@@ -451,6 +480,15 @@ final class LizardAnimator: NSObject {
             pose.fold = (c.x - origin.x, c.sign)
             let u = min(max((abs(center.x - c.x) - 90) / 70, 0), 1)
             pose.tiltScale = u * u * (3 - 2 * u)
+        }
+        // Phase 4 step 4: where the body is on screen (for click-to-wake). Side view: just above the edge.
+        bodyOnScreen = pose.body.map { b in
+            if viewMode == .side {
+                var p = Ledge.toScreen(CGPoint(x: origin.x + b.center.x, y: viewY - 5), angle: angle)
+                p.x += fallAway.x; p.y += fallDrop + fallAway.y
+                return p
+            }
+            return CGPoint(x: origin.x + b.center.x, y: origin.y + b.center.y)
         }
         let size = renderer.view.frame.size
         renderer.view.setFrameOrigin(CGPoint(x: screenCenter.x - size.width / 2, y: screenCenter.y - size.height / 2))
@@ -924,6 +962,73 @@ final class LizardAnimator: NSObject {
                 followedWindow = window
                 return
             }
+        }
+    }
+
+    // MARK: - Click-to-wake (Phase 4 step 4)
+
+    /// Takes clicks only while the pointer is over a resting, basking or sleeping lizard; otherwise
+    /// every click passes through to the desktop as before.
+    private func updateClickable(_ sim: WanderSimulation) {
+        guard let view = container as? HabitatView, let window = container.window else { return }
+        let enabled = UserDefaults.standard.object(forKey: Self.clickToWakeKey) as? Bool ?? true
+        var over = false
+        if enabled, !moving, !sim.isWalking || rest.holdsStill, rest.activity != .startle,
+           pendingHurry == nil, let p = pointerLocation() {
+            over = bodyOnScreen.contains { hypot($0.x - p.x, $0.y - p.y) < 12 }
+        }
+        if view.takesClicks != over {
+            view.takesClicks = over
+            window.ignoresMouseEvents = !over
+        }
+    }
+
+    private func lizardClicked() {
+        guard var sim = simulation, let pointer = pointerLocation() else { return }
+        let now = CACurrentMediaTime()
+        switch rest.activity {
+        case .bask, .sleep:
+            // Startled: jolts up, head high, then hurries off before settling into its prowl.
+            print("Monitor Lizard: clicked: startled")
+            rest.startle()
+            pendingHurry = pointer
+        default:
+            // Resting or looking around: turns to look at the pointer, flicks its tongue, walks on.
+            print("Monitor Lizard: clicked: takes a look")
+            rest.interrupt()
+            tongue.flickSoon()
+            noticeUntil = now + 1.6
+            noticeHeld = true
+            sim.holdRest()
+        }
+        simulation = sim
+        (container as? HabitatView)?.takesClicks = false
+        container.window?.ignoresMouseEvents = true
+    }
+
+    /// Hurry away from `pointer`: along the surface on a ledge, otherwise straight away from it.
+    private func hurryAway(from pointer: CGPoint, _ sim: inout WanderSimulation) {
+        if restHeld { sim.endRest(); restHeld = false }
+        sim.endRest()
+        if viewMode == .side, let range = sim.walkRangeX {
+            let here = Ledge.toSurface(pointer, angle: simAngle)
+            let direction: CGFloat = here.x < sim.head.x ? 1 : -1
+            let x = min(max(sim.head.x + direction * 140, range.lowerBound), range.upperBound)
+            sim.follow([CGPoint(x: x, y: sim.laneY ?? sim.head.y)])
+        } else {
+            let center = sim.spine[sim.spine.count / 2]
+            var d = CGPoint(x: center.x - pointer.x, y: center.y - pointer.y)
+            let len = max(hypot(d.x, d.y), 1)
+            d = CGPoint(x: d.x / len, y: d.y / len)
+            // Mostly the way it's facing, turned away from the pointer.
+            let facing = CGPoint(x: cos(sim.heading), y: sin(sim.heading))
+            var go = CGPoint(x: d.x + facing.x * 0.6, y: d.y + facing.y * 0.6)
+            let g = max(hypot(go.x, go.y), 0.01)
+            go = CGPoint(x: go.x / g, y: go.y / g)
+            let b = container.bounds.insetBy(dx: 80, dy: 80)
+            let target = CGPoint(x: min(max(sim.head.x + go.x * 180, b.minX), b.maxX),
+                                 y: min(max(sim.head.y + go.y * 180, b.minY), b.maxY))
+            sim.follow([target])
         }
     }
 

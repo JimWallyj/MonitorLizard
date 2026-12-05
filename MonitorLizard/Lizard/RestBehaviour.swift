@@ -13,7 +13,7 @@ import CoreGraphics
 
 nonisolated struct RestBehaviour {
 
-    enum Activity: Equatable { case none, bask, lookAround, sleep }
+    enum Activity: Equatable { case none, bask, lookAround, sleep, startle }
     /// Phase 4 step 3: asleep, then a stretch before walking on. (Round 2, developer: no curled
     /// pose: the stiff body didn't curl naturally. Sleep is the bask pose held longer, with slow
     /// breathing and no tongue.)
@@ -74,6 +74,20 @@ nonisolated struct RestBehaviour {
     /// the walk must wait.
     var holdsStill: Bool { activity != .none || bask > 0.03 || lift > 0.03 || straight > 0.01 }
 
+    /// Phase 4 step 4: clicked while basking or asleep: jolts up, head jerked high, for a moment
+    /// (then the animator sends it hurrying off).
+    mutating func startle() {
+        if activity == .sleep { wokeUp() }
+        activity = .startle
+        remaining = 0.35
+        quick = true
+    }
+    /// Clicked while resting or looking around: just stop looking around.
+    mutating func interrupt() {
+        if activity == .lookAround { activity = .none; remaining = 0 }
+    }
+    private var quick = false
+
     /// True when nothing is changing (no need to redraw for this).
     var isSettled: Bool {
         let lying = activity == .bask || (activity == .sleep && stage == .down)
@@ -129,6 +143,10 @@ nonisolated struct RestBehaviour {
             liftTarget = activity == .lookAround ? 1 : 0
             remaining -= dt
             if remaining <= 0 { activity = .none }
+        case .startle:
+            liftTarget = 1
+            remaining -= dt
+            if remaining <= 0 { activity = .none }
         case .sleep:
             switch stage {
             case .down:
@@ -147,9 +165,12 @@ nonisolated struct RestBehaviour {
                 }
             }
         }
-        bask = Self.approach(bask, baskTarget, step: CGFloat(dt / config.settleTime))
-        lift = Self.approach(lift, liftTarget, step: CGFloat(dt / config.liftTime))
-        straight = Self.approach(straight, straightTarget, step: CGFloat(dt / config.straightenTime))
+        // A startle is quick: up and back down in a fraction of a second.
+        let speed = quick ? 6.0 : 1.0
+        bask = Self.approach(bask, baskTarget, step: CGFloat(dt * speed / config.settleTime))
+        lift = Self.approach(lift, liftTarget, step: CGFloat(dt * speed / config.liftTime))
+        straight = Self.approach(straight, straightTarget, step: CGFloat(dt * speed / config.straightenTime))
+        if quick, activity == .none, bask == 0, lift == 0, straight == 0 { quick = false }
         if lift > 0, activity == .lookAround || scan != 0 {
             scanTime += dt
             let p = scanTime / config.scanPeriod * 2 * .pi

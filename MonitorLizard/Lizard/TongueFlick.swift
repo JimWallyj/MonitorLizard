@@ -62,6 +62,12 @@ nonisolated struct TongueFlick {
         timer = Double.random(in: 0.5...2.0, using: &rng)
     }
 
+    /// Phase 4 step 4: flick right away (a burst of one or two), unless one is under way.
+    mutating func flickSoon() {
+        guard phase == .idle else { return }
+        timer = 0.25
+    }
+
     /// True while a burst is under way: the tongue needs redrawing every frame.
     var isActive: Bool { phase != .idle }
 

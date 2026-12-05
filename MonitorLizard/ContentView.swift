@@ -14,6 +14,7 @@ struct ContentView: View {
     @AppStorage(LizardView.storageKey) private var viewRaw = "auto"
     @AppStorage(BehaviourBrain.fastKey) private var fastChoices = false
     @AppStorage(RestBehaviour.testKey) private var restTest = "normal"
+    @AppStorage(LizardAnimator.clickToWakeKey) private var clickToWake = true
     @AppStorage(LizardView.forceLookKey) private var forceLook = false
     @AppStorage(WindowScanner.followEdgesKey) private var followEdges = false
     @AppStorage(PerformancePreset.storageKey) private var presetRaw = PerformancePreset.lowFPS.rawValue
@@ -78,6 +79,7 @@ struct ContentView: View {
                 Text("Always sleep (30–45 s)").tag("sleep")
             }
             .pickerStyle(.menu)
+            Toggle("Click to wake", isOn: $clickToWake)
             Toggle("Look at me (test)", isOn: $forceLook)
             Toggle("Follow window edges (test)", isOn: $followEdges)
 
