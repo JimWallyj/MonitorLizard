@@ -761,8 +761,12 @@ final class RealLizardRig {
         //     Children keep their own positions (locals are worked out from globals below).
         let breath = Float(pose.breath), throat = Float(pose.throat)
         if breath > 0.001 || throat > 0.001 {
-            for s in swells {
-                let amount = s.fromThroat ? throat : breath
+            for (k, s) in swells.enumerated() {
+                // Round 3 (sleep): lying flat, the neck and head are bent well away from Spine3's axes,
+                // and a squashed parent can't be passed on exactly (no shear in a Transform): the
+                // head swayed with every breath. Lying down, breathe with Spine1–2 only.
+                let damp: Float = k >= 2 ? 1 - baskAmount : 1
+                let amount = (s.fromThroat ? throat : breath) * damp
                 var d = SIMD3<Float>(repeating: 1)
                 d[s.sideAxis] += s.side * amount
                 d[s.upAxis] += s.up * amount

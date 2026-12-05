@@ -66,10 +66,12 @@ nonisolated struct TongueFlick {
     var isActive: Bool { phase != .idle }
 
     /// `calm`: basking: the wait between bursts runs about three times slower.
-    mutating func update(isWalking: Bool, calm: Bool = false, deltaTime rawDelta: Double) {
+    /// `asleep` (Phase 4 step 3): no new flicks (one already out finishes).
+    mutating func update(isWalking: Bool, calm: Bool = false, asleep: Bool = false, deltaTime rawDelta: Double) {
         let dt = min(max(rawDelta, 0), 0.1)
         switch phase {
         case .idle:
+            if asleep { break }
             timer -= calm ? dt * 0.35 : dt
             if timer <= 0 {
                 flicksLeft = Int.random(in: config.flicksPerBurst, using: &rng)

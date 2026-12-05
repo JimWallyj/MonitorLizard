@@ -75,6 +75,7 @@ struct ContentView: View {
                 Text("Normal").tag("normal")
                 Text("Always bask").tag("bask")
                 Text("Always look around").tag("look")
+                Text("Always sleep (30–45 s)").tag("sleep")
             }
             .pickerStyle(.menu)
             Toggle("Look at me (test)", isOn: $forceLook)

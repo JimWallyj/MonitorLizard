@@ -13,7 +13,11 @@ import CoreGraphics
 
 nonisolated struct RestBehaviour {
 
-    enum Activity: Equatable { case none, bask, lookAround }
+    enum Activity: Equatable { case none, bask, lookAround, sleep }
+    /// Phase 4 step 3: asleep, then a stretch before walking on. (Round 2, developer: no curled
+    /// pose: the stiff body didn't curl naturally. Sleep is the bask pose held longer, with slow
+    /// breathing and no tongue.)
+    enum SleepStage: Equatable { case down, stretching }
 
     /// Test picker "Rests (test)": "normal", "bask" (every stop is a bask) or "look" (every stop
     /// is a look around). Not on the glass either way.
@@ -30,6 +34,14 @@ nonisolated struct RestBehaviour {
         var liftTime = 0.9          // seconds to raise or lower the head
         var scanRange: CGFloat = 0.6        // radians each way while looking around
         var scanPeriod = 7.0                // seconds for one slow sweep left and right
+        // Phase 4 step 3: sleep (developer: curled up only; wallpaper and top edges only).
+        var sleepAfter: ClosedRange<Double> = 480...1200    // awake this long (s) before it gets sleepy
+        var sleepChance = 0.6                               // then, chance at each stop where it may sleep
+        var sleepTime: ClosedRange<Double> = 180...480      // asleep (s)
+        var stretchTime = 2.5                               // the waking stretch
+        var straightenTime = 3.0                            // seconds to stretch out straight (round 3)
+        /// Test picker "Always sleep": every stop where it may sleep becomes a sleep.
+        var forceSleep = false
     }
 
     var config: Config
@@ -40,29 +52,48 @@ nonisolated struct RestBehaviour {
     private(set) var lift: CGFloat = 0
     /// Sideways turn of the head while looking around, radians (+ = to the lizard's left).
     private(set) var scan: CGFloat = 0
+    private(set) var stage = SleepStage.down
+    /// Round 3: 0 = as it stopped, 1 = stretched out straight, tail and all (asleep).
+    private(set) var straight: CGFloat = 0
     private var remaining: Double = 0
     private var scanTime: Double = 0
+    private var awake: Double = 0
+    private var sleepAfter: Double = 600
     private var rng: SeededRandom
 
     init(config: Config = Config(), seed: UInt64 = .random(in: .min ... .max)) {
         self.config = config
         rng = SeededRandom(seed: seed)
+        sleepAfter = Double.random(in: config.sleepAfter, using: &rng)
     }
+
+    /// Fast asleep (lying flat, not yet waking): slow breathing, no tongue, few redraws.
+    var isAsleep: Bool { activity == .sleep && stage == .down && bask >= 1 && straight >= 1 }
 
     /// True while an activity is under way or the lizard is still easing out of one:
     /// the walk must wait.
-    var holdsStill: Bool { activity != .none || bask > 0.03 || lift > 0.03 }
+    var holdsStill: Bool { activity != .none || bask > 0.03 || lift > 0.03 || straight > 0.01 }
 
     /// True when nothing is changing (no need to redraw for this).
     var isSettled: Bool {
-        let baskSettled = bask == 0 || (activity == .bask && bask == 1)
-        return baskSettled && lift == 0
+        let lying = activity == .bask || (activity == .sleep && stage == .down)
+        let baskSettled = bask == 0 || (lying && bask == 1)
+        let straightSettled = straight == 0 || (lying && straight == 1)
+        return baskSettled && lift == 0 && straightSettled
     }
 
     /// The lizard has just stopped walking in `view`. Maybe start a bask or a look around.
     /// Returns true if it did (the animator then holds the walk until `holdsStill` is false).
-    mutating func lizardStopped(in view: LizardView) -> Bool {
+    /// `canSleep`: on the wallpaper or a top edge (not a window side or the glass).
+    mutating func lizardStopped(in view: LizardView, canSleep: Bool = false) -> Bool {
         guard activity == .none else { return true }
+        if canSleep, config.forceSleep
+            || (awake >= sleepAfter && Double.random(in: 0..<1, using: &rng) < config.sleepChance) {
+            activity = .sleep
+            stage = .down
+            remaining = Double.random(in: config.sleepTime, using: &rng)
+            return true
+        }
         let r = Double.random(in: 0..<1, using: &rng)
         let baskP = config.baskChance[view] ?? 0
         let lookP = config.lookChance[view] ?? 0
@@ -81,19 +112,45 @@ nonisolated struct RestBehaviour {
 
     /// Stop whatever it's doing (a move or a fall has started); it eases back out.
     mutating func cancel() {
+        if activity == .sleep { wokeUp() }
         activity = .none
         remaining = 0
     }
 
     mutating func update(deltaTime rawDelta: Double) {
         let dt = min(max(rawDelta, 0), 0.1)
-        if activity != .none {
+        var baskTarget: CGFloat = 0, liftTarget: CGFloat = 0, straightTarget: CGFloat = 0
+        switch activity {
+        case .none:
+            awake += dt
+        case .bask, .lookAround:
+            awake += dt
+            baskTarget = activity == .bask ? 1 : 0
+            liftTarget = activity == .lookAround ? 1 : 0
             remaining -= dt
             if remaining <= 0 { activity = .none }
+        case .sleep:
+            switch stage {
+            case .down:
+                // Drowse: settle flat (the bask pose), then sleep.
+                baskTarget = 1
+                straightTarget = 1
+                if bask >= 1 && straight >= 1 { remaining -= dt }
+                if remaining <= 0 { stage = .stretching; remaining = config.stretchTime }
+            case .stretching:
+                // Push up off the ground, head and neck raised high.
+                liftTarget = 1
+                remaining -= dt
+                if remaining <= 0 {
+                    activity = .none
+                    wokeUp()
+                }
+            }
         }
-        bask = Self.approach(bask, activity == .bask ? 1 : 0, step: CGFloat(dt / config.settleTime))
-        lift = Self.approach(lift, activity == .lookAround ? 1 : 0, step: CGFloat(dt / config.liftTime))
-        if lift > 0 {
+        bask = Self.approach(bask, baskTarget, step: CGFloat(dt / config.settleTime))
+        lift = Self.approach(lift, liftTarget, step: CGFloat(dt / config.liftTime))
+        straight = Self.approach(straight, straightTarget, step: CGFloat(dt / config.straightenTime))
+        if lift > 0, activity == .lookAround || scan != 0 {
             scanTime += dt
             let p = scanTime / config.scanPeriod * 2 * .pi
             // A slow sweep with a little irregularity, so it doesn't look mechanical.
@@ -101,6 +158,12 @@ nonisolated struct RestBehaviour {
         } else {
             scan = 0
         }
+    }
+
+    private mutating func wokeUp() {
+        awake = 0
+        sleepAfter = Double.random(in: config.sleepAfter, using: &rng)
+        stage = .down
     }
 
     /// Smoothstep of a 0…1 amount (what the renderer uses).

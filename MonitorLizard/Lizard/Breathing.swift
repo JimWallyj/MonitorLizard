@@ -79,8 +79,10 @@ nonisolated struct Breathing {
     /// Kept for the renderer's draw rate: no separate throat bursts any more.
     var isThroatActive: Bool { false }
 
-    mutating func update(isResting: Bool, deltaTime rawDelta: Double) {
+    /// `asleep` (Phase 4 step 3): slower, deeper breaths, about 8 a minute.
+    mutating func update(isResting: Bool, asleep: Bool = false, deltaTime rawDelta: Double) {
         let dt = min(max(rawDelta, 0), 0.1)
+        let slow = asleep ? 1.8 : 1.0
 
         guard isResting else {
             // Hold the breath while walking; ease the ribs and throat back.
@@ -95,17 +97,17 @@ nonisolated struct Breathing {
         timer -= dt
         if timer <= 0 {
             switch phase {
-            case .pause:  phase = .inhale; timer = config.inhaleTime
-            case .inhale: phase = .exhale; timer = config.exhaleTime
-            case .exhale: phase = .pause;  timer = Double.random(in: config.pauseRange, using: &rng)
+            case .pause:  phase = .inhale; timer = config.inhaleTime * slow
+            case .inhale: phase = .exhale; timer = config.exhaleTime * slow
+            case .exhale: phase = .pause;  timer = Double.random(in: config.pauseRange, using: &rng) * slow
             }
         }
         switch phase {
         case .inhale:
-            let u = 1 - timer / config.inhaleTime
+            let u = 1 - timer / (config.inhaleTime * slow)
             chest = max(chest, CGFloat(Self.smooth(u)))   // never drops while breathing in
         case .exhale:
-            let u = 1 - timer / config.exhaleTime
+            let u = 1 - timer / (config.exhaleTime * slow)
             chest = min(chest, CGFloat(1 - Self.smooth(u)))
         case .pause:
             chest = 0

@@ -272,12 +272,23 @@ final class LizardAnimator: NSObject {
             rest.config.baskChance = RestBehaviour.Config().baskChance
             rest.config.lookChance = RestBehaviour.Config().lookChance
         }
-        if wasWalking, !sim.isWalking, !moving, !restHeld, rest.lizardStopped(in: viewMode) {
+        let sleepTest = UserDefaults.standard.string(forKey: RestBehaviour.testKey) == "sleep"
+        rest.config.forceSleep = sleepTest
+        rest.config.sleepTime = sleepTest ? 30...45 : RestBehaviour.Config().sleepTime
+        // Phase 4 step 3: it may sleep on the wallpaper or a top edge (window top, Dock top),
+        // not on a window side or the glass.
+        let canSleep = viewMode == .top
+            || (viewMode == .side && sideBlend >= 1 && (currentLedge?.angle ?? 1) == 0 && corners.allSatisfy {
+                abs(sim.spine[sim.spine.count / 2].x - $0.x) > 170 })
+        if wasWalking, !sim.isWalking, !moving, !restHeld, rest.lizardStopped(in: viewMode, canSleep: canSleep) {
             sim.holdRest()
             restHeld = true
-            print("Monitor Lizard: \(rest.activity == .bask ? "basking" : "looking around") on \(placeName(viewMode))")
+            let what = rest.activity == .bask ? "basking" : rest.activity == .sleep ? "dozing off" : "looking around"
+            print("Monitor Lizard: \(what) on \(placeName(viewMode))")
         }
+        let wasAsleepActivity = rest.activity == .sleep && rest.stage == .down
         rest.update(deltaTime: deltaTime)
+        if wasAsleepActivity, rest.activity == .sleep, rest.stage != .down { print("Monitor Lizard: waking up") }
         if restHeld, !rest.holdsStill {
             sim.endRest()
             restHeld = false
@@ -336,8 +347,9 @@ final class LizardAnimator: NSObject {
         gait.update(with: sim, deltaTime: walkDelta)
         self.gait = gait
         headLook.update(isResting: !sim.isWalking, forceLook: forceLook, deltaTime: deltaTime)
-        tongue.update(isWalking: sim.isWalking, calm: rest.activity == .bask, deltaTime: deltaTime)
-        breathing.update(isResting: !sim.isWalking, deltaTime: deltaTime)
+        tongue.update(isWalking: sim.isWalking, calm: rest.activity == .bask,
+                      asleep: rest.activity == .sleep && rest.stage == .down, deltaTime: deltaTime)
+        breathing.update(isResting: !sim.isWalking, asleep: rest.isAsleep, deltaTime: deltaTime)
         FrameTimings.add("simulation", CACurrentMediaTime() - tickStart)
 
         place(sim, force: movedThisTick)
@@ -354,6 +366,11 @@ final class LizardAnimator: NSObject {
         // during a turn is drawn further back (higher) rather than the whole view drifting.
         let origin = viewMode == .side && naturalWalk ? CGPoint(x: center.x, y: sim.laneY ?? center.y) : center
         var pose = LizardPose(sim, gait: gait, relativeTo: origin)
+        if rest.straight > 0 {
+            // Phase 4 step 3 round 3: asleep, stretched out straight.
+            Straighten.apply(to: &pose, amount: RestBehaviour.eased(rest.straight),
+                             pivot: gait?.config.backSpineIndex ?? 6)
+        }
         pose.view = viewMode
         pose.sideBlend = sideBlend
         pose.bask = RestBehaviour.eased(rest.bask)
@@ -373,7 +390,9 @@ final class LizardAnimator: NSObject {
         }
         let breathStrength = BreathingPreset.current.multiplier
         pose.breath = breathing.chest * breathStrength
-        pose.throat = breathing.throat * breathStrength
+        // Round 3: no throat swell while lying flat. Swelling the neck can't be passed on exactly to
+        // the head (RealityKit transforms have no shear), so the head swayed with each breath.
+        pose.throat = breathing.throat * breathStrength * (1 - pose.bask)
         if tongue.extent > 0 {
             // The stand-ins draw the tongue as a line from the snout.
             let f = CGVector(dx: cos(pose.headAngle), dy: sin(pose.headAngle))
@@ -400,7 +419,7 @@ final class LizardAnimator: NSObject {
         if !force, !sim.isWalking, settled, !pointerMoved, lastRestingTongueOut == tongueOut {
             // Only breathing is moving: draw it sparingly (about 5 fps, 10 during a throat burst).
             let breathMoved = abs(pose.breath - lastDrawnBreath) > 0.01 || abs(pose.throat - lastDrawnThroat) > 0.01
-            let interval = breathing.isThroatActive ? 0.09 : 0.19
+            let interval = rest.isAsleep ? 0.3 : breathing.isThroatActive ? 0.09 : 0.19
             guard breathMoved, now - lastDrawTime >= interval else { return }
         }
         lastDrawTime = now
