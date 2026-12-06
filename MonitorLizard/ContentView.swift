@@ -77,6 +77,10 @@ struct ContentView: View {
                 Text("Always bask").tag("bask")
                 Text("Always look around").tag("look")
                 Text("Always sleep (30–45 s)").tag("sleep")
+                Text("Always rear up").tag("tripod")
+                Text("Always stretch").tag("stretch")
+                Text("Always scratch").tag("scratch")
+                Text("Always tail whip").tag("whip")
             }
             .pickerStyle(.menu)
             Toggle("Click to wake", isOn: $clickToWake)

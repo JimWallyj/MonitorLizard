@@ -285,10 +285,22 @@ final class LizardAnimator: NSObject {
         case "look":
             rest.config.baskChance = [:]
             rest.config.lookChance = [.side: 1, .top: 1]
+        case "tripod", "stretch", "scratch", "whip":
+            // Phase 4 step 5 tests: every stop is that action (where it can happen).
+            rest.config.baskChance = [:]
+            rest.config.lookChance = [:]
         default:
             rest.config.baskChance = RestBehaviour.Config().baskChance
             rest.config.lookChance = RestBehaviour.Config().lookChance
         }
+        let testName = UserDefaults.standard.string(forKey: RestBehaviour.testKey) ?? "normal"
+        let defaults = RestBehaviour.Config()
+        let always: [LizardView: Double] = [.side: 1, .top: 1]
+        let actionTest = ["tripod", "stretch", "scratch", "whip"].contains(testName)
+        rest.config.tripodChance = actionTest ? (testName == "tripod" ? always : [:]) : defaults.tripodChance
+        rest.config.stretchChance = actionTest ? (testName == "stretch" ? always : [:]) : defaults.stretchChance
+        rest.config.scratchChance = actionTest ? (testName == "scratch" ? always : [:]) : defaults.scratchChance
+        rest.config.whipChance = actionTest ? (testName == "whip" ? always : [:]) : defaults.whipChance
         let sleepTest = UserDefaults.standard.string(forKey: RestBehaviour.testKey) == "sleep"
         rest.config.forceSleep = sleepTest
         rest.config.sleepTime = sleepTest ? 30...45 : RestBehaviour.Config().sleepTime
@@ -296,11 +308,20 @@ final class LizardAnimator: NSObject {
         // not on a window side or the glass.
         let canSleep = viewMode == .top
             || (viewMode == .side && sideBlend >= 1 && (currentLedge?.angle ?? 1) == 0 && corners.allSatisfy {
-                abs(sim.spine[sim.spine.count / 2].x - $0.x) > 170 })
+                abs(sim.spine[sim.spine.count / 2].x - $0.x) > 90 })   // round 2: was 170, which ruled out most of a window top
         if wasWalking, !sim.isWalking, !moving, !restHeld, rest.lizardStopped(in: viewMode, canSleep: canSleep) {
             sim.holdRest()
             restHeld = true
-            let what = rest.activity == .bask ? "basking" : rest.activity == .sleep ? "dozing off" : "looking around"
+            let what: String
+            switch rest.activity {
+            case .bask: what = "basking"
+            case .sleep: what = "dozing off"
+            case .tripod: what = "rearing up on its hind legs"
+            case .stretch: what = "stretching"
+            case .scratch: what = "scratching the ground"
+            case .tailWhip: what = "lashing its tail"
+            default: what = "looking around"
+            }
             print("Monitor Lizard: \(what) on \(placeName(viewMode))")
         }
         let wasAsleepActivity = rest.activity == .sleep && rest.stage == .down
@@ -403,9 +424,12 @@ final class LizardAnimator: NSObject {
         pose.view = viewMode
         pose.sideBlend = sideBlend
         pose.bask = RestBehaviour.eased(rest.bask)
+        pose.rear = RestBehaviour.eased(rest.rear)
+        pose.stand = RestBehaviour.eased(rest.stand)
+        applySmallActions(to: &pose)
         pose.headLift = RestBehaviour.eased(rest.lift)
         // Basking or looking around takes over the head from the usual glances.
-        let quiet = max(pose.bask, pose.headLift)
+        let quiet = max(pose.bask, pose.headLift, pose.rear)
         pose.lookAtViewer = headLook.amount * (1 - quiet)
         pose.glance = headLook.glance * (1 - quiet) + rest.scan
         if viewMode == .side, let r = currentLedge?.xRange {
@@ -961,6 +985,48 @@ final class LizardAnimator: NSObject {
                 sim.follow(route)
                 followedWindow = window
                 return
+            }
+        }
+    }
+
+    // MARK: - Small actions (Phase 4 step 5)
+
+    /// Tail lash, ground scratching and the stretch's reaching front feet, worked on the pose.
+    private func applySmallActions(to pose: inout LizardPose) {
+        let n = pose.body.count
+        func forward(at i: Int) -> CGPoint {
+            let a = pose.body[max(i - 1, 0)].center, b = pose.body[min(i + 1, n - 1)].center
+            let d = hypot(a.x - b.x, a.y - b.y)
+            return d > 0.001 ? CGPoint(x: (a.x - b.x) / d, y: (a.y - b.y) / d) : CGPoint(x: 1, y: 0)
+        }
+        if rest.whip != 0, n > 4 {
+            // A lash runs out along the tail, biggest at the tip (up to ~16 pt).
+            for i in 0..<n {
+                let t = CGFloat(i) / CGFloat(n - 1)
+                guard t > 0.45 else { continue }
+                let u = (t - 0.45) / 0.55
+                let f = forward(at: i)
+                // Round 2: side view sees the lash end-on (toward and away from the viewer, at a
+                // 20° tilt), so it's made ~2.5× bigger there to read.
+                let w = rest.whip * (viewMode == .side ? 40 : 16) * pow(u, 1.6)
+                pose.body[i].center.x += -f.y * w
+                pose.body[i].center.y += f.x * w
+            }
+        }
+        let shoulder = forward(at: 2)
+        if let k = rest.scratchLeg, k < pose.legs.count {
+            pose.legs[k].foot.x += shoulder.x * rest.scratchForward
+            pose.legs[k].foot.y += shoulder.y * rest.scratchForward
+            pose.legs[k].lift = max(pose.legs[k].lift, rest.scratchLift)
+        }
+        if pose.stand > 0.001, pose.legs.count == 4 {
+            // Stretch: front feet reach forward, back feet push back a little.
+            let hips = forward(at: 6)
+            for k in 0..<4 {
+                let d = k < 2 ? 4 * pose.stand : -2.5 * pose.stand
+                let f = k < 2 ? shoulder : hips
+                pose.legs[k].foot.x += f.x * d
+                pose.legs[k].foot.y += f.y * d
             }
         }
     }

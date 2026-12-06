@@ -73,6 +73,10 @@ nonisolated struct LizardPose {
     var bask: CGFloat = 0
     /// Phase 4 step 2: 0 = head streamlined, 1 = head and neck raised to look around, eased.
     var headLift: CGFloat = 0
+    /// Phase 4 step 5: 0 = on all fours, 1 = reared up on its hind legs and tail (eased).
+    var rear: CGFloat = 0
+    /// Phase 4 step 5: 0 = walking crouch, 1 = standing tall for a stretch (eased).
+    var stand: CGFloat = 0
 
     /// - Parameter gait: planted feet and tail wave (step 3). Without it, the
     ///   legs swing in place as in the 2D drawing.

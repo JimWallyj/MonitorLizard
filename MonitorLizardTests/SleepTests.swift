@@ -15,6 +15,7 @@ struct SleepTests {
         var config = RestBehaviour.Config()
         config.baskChance = [:]
         config.lookChance = [:]
+        config.tripodChance = [:]; config.stretchChance = [:]; config.scratchChance = [:]; config.whipChance = [:]
         return config
     }
 

@@ -202,6 +202,8 @@ final class RealLizardRig {
     private let baskDrop: Float
     /// Neck and head joints, and the snout tip in the head's own frame (for the head look).
     private let neck1: Int, neck2: Int, head: Int
+    /// Phase 4 step 5: the first spine bone (everything from here forward rears up).
+    private let spine1: Int
     private let snoutTipInHead: SIMD3<Float>
     /// Bones that swell for breathing (ribs) and throat pumping, with which of their own
     /// axes points sideways and which up, and how much they swell at full strength.
@@ -322,6 +324,7 @@ final class RealLizardRig {
         self.head = head
         self.neck2 = neck2
         self.neck1 = try index("Neck1")
+        self.spine1 = try index("Spine1")
         let tipInHead = globals[head].inverse * SIMD4<Float>(tip, 1)
         snoutTipInHead = SIMD3(tipInHead.x, tipInHead.y, tipInHead.z)
         let ppu = Self.pathLength / tailEndArc
@@ -580,8 +583,10 @@ final class RealLizardRig {
             ? (0.35 * max(swing.a, swing.b) - 1.2 * Float(pose.walkAmount)) * Float(min(max(pose.sideBlend, 0), 1))
             : 0    // points
         let baskAmount = Float(min(max(pose.bask, 0), 1))
+        // Phase 4 step 5: standing tall for a stretch takes most of the walking crouch out.
+        let crouchNow = crouch * (1 - 0.85 * Float(min(max(pose.stand, 0), 1)))
         let carrierPosition = SIMD3<Float>(pelvisScene.x - offset.x, pelvisScene.y - offset.y,
-                                           -scale * (floorUp + crouch + baskDrop * baskAmount) + bodyRise * Lizard3DModel.metersPerPoint)
+                                           -scale * (floorUp + crouchNow + baskDrop * baskAmount) + bodyRise * Lizard3DModel.metersPerPoint)
         let bodyMatrix = Transform(scale: SIMD3(repeating: scale),
                                    rotation: simd_quatf(carrierRotation),
                                    translation: carrierPosition).matrix
@@ -639,7 +644,7 @@ final class RealLizardRig {
         //      Worked out as if the surfaces were laid flat; the fold below then carries the
         //      drooped tail over a corner with the rest of the body (round 2d).
         if pose.naturalWalk {
-            let floorHeight = floorUp + crouch + baskDrop * baskAmount - bodyRise / ppu
+            let floorHeight = floorUp + crouchNow + baskDrop * baskAmount - bodyRise / ppu
             dropTail(toFloorAt: floorHeight, pointsPerUnit: ppu, globals: &globals)
         }
 
@@ -704,6 +709,24 @@ final class RealLizardRig {
             if abs(nod) > 0.0005 { raiseNeck(by: nod, globals: &globals) }
         }
 
+        // 3c. Phase 4 step 5: rearing up on the hind legs and tail. Everything from Spine1 forward
+        //     (body, neck, head, front legs) pitches up about the hips; the head tips back down so
+        //     it looks out rather than at the sky. The front legs hang (see 4).
+        let rearAmount = Float(min(max(pose.rear, 0), 1))
+        if rearAmount > 0.001 {
+            var isFront = [Bool](repeating: false, count: globals.count)
+            for i in order { isFront[i] = i == spine1 || (parents[i].map { isFront[$0] } ?? false) }
+            let pivot = position(globals[pelvis])
+            let turn = rotation(globals[pelvis]) * rotation(restGlobal[pelvis]).transpose
+            let side = simd_normalize(turn * left)
+            let q = simd_float3x3(simd_quatf(angle: 0.9 * rearAmount, axis: -side))
+            for i in order where isFront[i] {
+                let g = globals[i]
+                globals[i] = matrix(rotation: q * rotation(g), translation: pivot + q * (position(g) - pivot))
+            }
+            pitchHead(by: -0.7 * rearAmount, globals: &globals)
+        }
+
         // 3b. Head look: turn the neck and head toward the viewer (the camera), plus any glance.
         //     Top and belly views look toward the mouse pointer (reads clearly from above);
         //     the side view looks straight out at the viewer.
@@ -733,7 +756,7 @@ final class RealLizardRig {
             let foot = pose.legs[poseIndex]
             let footScene = SIMD3<Float>(Float(foot.foot.x), ySign * Float(foot.foot.y), 0) * Lizard3DModel.metersPerPoint
             var target = inverseRotation * (footScene - carrierPosition) / scale
-            let height = leg.restEndUp + crouch + baskDrop * baskAmount + Float(foot.lift) / ppu
+            let height = leg.restEndUp + crouchNow + baskDrop * baskAmount + Float(foot.lift) / ppu
             target += up * (height - simd_dot(target, up))
             // Phase 4 step 2: basking: legs sprawled out, front legs to the sides,
             // back legs out and back alongside the tail (points).
@@ -753,6 +776,11 @@ final class RealLizardRig {
             // Natural walk: a lifted foot hangs loose, toes drooping toward the ground.
             let droop: Float = pose.naturalWalk && pose.liftHeight > 0
                 ? 0.95 * min(max(Float(foot.lift / pose.liftHeight), 0), 1) : 0
+            if leg.isFront, rearAmount > 0.001 {
+                // Reared up: the front feet leave the ground and hang where the raised legs put them.
+                let hang = position(globals[leg.end])
+                target += (hang - target) * rearAmount
+            }
             solveLeg(leg, target: target, footYaw: yaw[leg.body] ?? 0, droop: droop, face: face, globals: &globals)
         }
 
