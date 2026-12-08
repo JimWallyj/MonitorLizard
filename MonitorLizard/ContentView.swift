@@ -15,6 +15,7 @@ struct ContentView: View {
     @AppStorage(BehaviourBrain.fastKey) private var fastChoices = false
     @AppStorage(RestBehaviour.testKey) private var restTest = "normal"
     @AppStorage(LizardAnimator.clickToWakeKey) private var clickToWake = true
+    @AppStorage(Energy.storageKey) private var energy = 0.5
     @AppStorage(LizardView.forceLookKey) private var forceLook = false
     @AppStorage(WindowScanner.followEdgesKey) private var followEdges = false
     @AppStorage(PerformancePreset.storageKey) private var presetRaw = PerformancePreset.lowFPS.rawValue
@@ -83,6 +84,14 @@ struct ContentView: View {
                 Text("Always tail whip").tag("whip")
             }
             .pickerStyle(.menu)
+            HStack {
+                Text("Energy")
+                Text("Calm").font(.caption).foregroundStyle(.secondary)
+                Slider(value: $energy, in: 0...1)
+                    .accessibilityLabel("Energy")
+                    .accessibilityValue(energy < 0.34 ? "Calm" : energy > 0.66 ? "Lively" : "Normal")
+                Text("Lively").font(.caption).foregroundStyle(.secondary)
+            }
             Toggle("Click to wake", isOn: $clickToWake)
             Toggle("Look at me (test)", isOn: $forceLook)
             Toggle("Follow window edges (test)", isOn: $followEdges)

@@ -46,7 +46,7 @@ struct SmallActionTests {
         let started = r.lizardStopped(in: .side, canSleep: false)        // works on a window side too
         #expect(started && r.activity == .tailWhip)
         var lo: CGFloat = 0, hi: CGFloat = 0
-        for _ in 0..<40 {
+        for _ in 0..<70 {                                   // a 3 s wag
             r.update(deltaTime: 0.05)
             lo = min(lo, r.whip); hi = max(hi, r.whip)
         }

@@ -70,6 +70,9 @@ final class LizardAnimator: NSObject {
     private var rest = RestBehaviour()
     private var restHeld = false
     private var wasWalking = true
+    /// Phase 4 step 6 round 2: walking time since the last stop, and when to stop next.
+    private var walkedFor: Double = 0
+    private var nextStopAfter: Double = 20
     /// Phase 4 step 4: click-to-wake.
     nonisolated static let clickToWakeKey = "lizardClickToWake"
     private var bodyOnScreen: [CGPoint] = []        // body points on screen, for the click test
@@ -214,7 +217,9 @@ final class LizardAnimator: NSObject {
         }
         if autoChoose, simulation != nil {
             // Phase 4 step 1: stay a while, then choose somewhere new.
-            brain.config.speedUp = UserDefaults.standard.bool(forKey: BehaviourBrain.fastKey) ? 6 : 1
+            // Phase 4 step 6: calm stays in each place longer, lively moves on sooner.
+            brain.config.speedUp = (UserDefaults.standard.bool(forKey: BehaviourBrain.fastKey) ? 6 : 1)
+                / Energy.calmness(Energy.current)
             let before = brain.wanted
             if brain.update(current: viewMode, isMoving: moving, canLeave: !rest.holdsStill, deltaTime: deltaTime) {
                 print("Monitor Lizard: decided to go to \(placeName(brain.wanted))")
@@ -239,8 +244,9 @@ final class LizardAnimator: NSObject {
             sim.config.pauseChance = 1
             sim.config.pauseRange = 10...20
         } else {
-            sim.config.pauseChance = WanderSimulation.Config().pauseChance
-            sim.config.pauseRange = WanderSimulation.Config().pauseRange
+            let pauses = Energy.pauses(Energy.current)          // Phase 4 step 6
+            sim.config.pauseChance = pauses.chance
+            sim.config.pauseRange = pauses.range
         }
         // Natural walk, side view: tight, whipping turns (the body curls right round).
         sim.config.maxTurnRate = viewMode == .side && naturalWalk ? 3.2 : WanderSimulation.Config().maxTurnRate
@@ -277,7 +283,25 @@ final class LizardAnimator: NSObject {
             print("Monitor Lizard: was walking on the spot; new target. head \(Int(sim.head.x)),\(Int(sim.head.y)) "
                   + "lane \(sim.laneY.map { String(Int($0)) } ?? "none") range \(range) view \(viewMode)")
         }
+        // Phase 4 step 6 round 2: stop now and then along the way, not only on reaching a target.
+        if sim.isWalking, !moving, !sim.isFollowingRoute, !restHeld, !noticeHeld, pendingHurry == nil,
+           now >= hurryUntil {
+            walkedFor += deltaTime
+            let alongSurface = viewMode != .side || abs(cos(sim.heading)) > 0.85
+            if walkedFor >= nextStopAfter, alongSurface {
+                let pauses = Energy.pauses(Energy.current)
+                sim.stop(for: Double.random(in: pauses.range))
+                walkedFor = 0
+                nextStopAfter = Double.random(in: Energy.walkBetweenStops(Energy.current))
+            }
+        } else if !sim.isWalking {
+            walkedFor = 0
+        }
         // Phase 4 step 2: a stop may become a bask or a look around.
+        // Phase 4 step 6: chances and times for the energy setting (the tests below override them).
+        let energyConfig = Energy.restConfig(Energy.current)
+        rest.config.baskTime = energyConfig.baskTime
+        rest.config.sleepAfter = energyConfig.sleepAfter
         switch UserDefaults.standard.string(forKey: RestBehaviour.testKey) ?? "normal" {
         case "bask":
             rest.config.baskChance = [.side: 1, .top: 1]
@@ -290,11 +314,11 @@ final class LizardAnimator: NSObject {
             rest.config.baskChance = [:]
             rest.config.lookChance = [:]
         default:
-            rest.config.baskChance = RestBehaviour.Config().baskChance
-            rest.config.lookChance = RestBehaviour.Config().lookChance
+            rest.config.baskChance = energyConfig.baskChance
+            rest.config.lookChance = energyConfig.lookChance
         }
         let testName = UserDefaults.standard.string(forKey: RestBehaviour.testKey) ?? "normal"
-        let defaults = RestBehaviour.Config()
+        let defaults = energyConfig
         let always: [LizardView: Double] = [.side: 1, .top: 1]
         let actionTest = ["tripod", "stretch", "scratch", "whip"].contains(testName)
         rest.config.tripodChance = actionTest ? (testName == "tripod" ? always : [:]) : defaults.tripodChance
@@ -303,7 +327,7 @@ final class LizardAnimator: NSObject {
         rest.config.whipChance = actionTest ? (testName == "whip" ? always : [:]) : defaults.whipChance
         let sleepTest = UserDefaults.standard.string(forKey: RestBehaviour.testKey) == "sleep"
         rest.config.forceSleep = sleepTest
-        rest.config.sleepTime = sleepTest ? 30...45 : RestBehaviour.Config().sleepTime
+        rest.config.sleepTime = sleepTest ? 30...45 : energyConfig.sleepTime
         // Phase 4 step 3: it may sleep on the wallpaper or a top edge (window top, Dock top),
         // not on a window side or the glass.
         let canSleep = viewMode == .top
@@ -999,16 +1023,18 @@ final class LizardAnimator: NSObject {
             let d = hypot(a.x - b.x, a.y - b.y)
             return d > 0.001 ? CGPoint(x: (a.x - b.x) / d, y: (a.y - b.y) / d) : CGPoint(x: 1, y: 0)
         }
-        if rest.whip != 0, n > 4 {
-            // A lash runs out along the tail, biggest at the tip (up to ~16 pt).
+        if rest.whipStrength > 0, n > 4 {
+            // Round 3 (developer): a wag like the walking tail: a wave running down the tail toward
+            // the tip, so the tail flexes as it swings (it was one stiff sweep).
             for i in 0..<n {
                 let t = CGFloat(i) / CGFloat(n - 1)
                 guard t > 0.45 else { continue }
                 let u = (t - 0.45) / 0.55
                 let f = forward(at: i)
-                // Round 2: side view sees the lash end-on (toward and away from the viewer, at a
+                // Round 2: side view sees the wag end-on (toward and away from the viewer, at a
                 // 20° tilt), so it's made ~2.5× bigger there to read.
-                let w = rest.whip * (viewMode == .side ? 40 : 16) * pow(u, 1.6)
+                let size: CGFloat = viewMode == .side ? 30 : 12
+                let w = size * rest.whipStrength * u * sin(rest.whipPhase - u * 3.2)
                 pose.body[i].center.x += -f.y * w
                 pose.body[i].center.y += f.x * w
             }

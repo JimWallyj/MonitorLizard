@@ -26,8 +26,8 @@ nonisolated struct RestBehaviour {
     struct Config {
         /// Chance that a stop becomes a bask / a look around, by view. Not on the glass
         /// (developer, 2026-12-01: a head lift hardly shows in belly view).
-        var baskChance: [LizardView: Double] = [.side: 0.35, .top: 0.15]
-        var lookChance: [LizardView: Double] = [.side: 0.35, .top: 0.3]
+        var baskChance: [LizardView: Double] = [.side: 0.30, .top: 0.15]   // round 3: side was 0.35
+        var lookChance: [LizardView: Double] = [.side: 0.25, .top: 0.25]   // (side 0.35, top 0.3)
         var baskTime: ClosedRange<Double> = 25...60          // seconds
         var lookTime: ClosedRange<Double> = 5...9
         var settleTime = 1.6        // seconds to sink into a bask, or push back up out of it
@@ -35,7 +35,7 @@ nonisolated struct RestBehaviour {
         var scanRange: CGFloat = 0.6        // radians each way while looking around
         var scanPeriod = 7.0                // seconds for one slow sweep left and right
         // Phase 4 step 3: sleep (developer: curled up only; wallpaper and top edges only).
-        var sleepAfter: ClosedRange<Double> = 480...1200    // awake this long (s) before it gets sleepy
+        var sleepAfter: ClosedRange<Double> = 360...720     // awake this long (s) before it gets sleepy (round 3: was 480…1200)
         var sleepChance = 0.6                               // then, chance at each stop where it may sleep
         var sleepTime: ClosedRange<Double> = 180...480      // asleep (s)
         var stretchTime = 2.5                               // the waking stretch
@@ -46,13 +46,13 @@ nonisolated struct RestBehaviour {
         // level ground (wallpaper or a top edge); the tail whip works on window sides too.
         var tripodChance: [LizardView: Double] = [.side: 0.10, .top: 0.10]
         var stretchChance: [LizardView: Double] = [.side: 0.07, .top: 0.07]
-        var scratchChance: [LizardView: Double] = [.side: 0.10, .top: 0.12]
+        var scratchChance: [LizardView: Double] = [.side: 0.15, .top: 0.20]   // round 3: more (was 0.10 / 0.12)
         var whipChance: [LizardView: Double] = [.side: 0.08, .top: 0.08]
         var tripodTime: ClosedRange<Double> = 4...7     // up on its hind legs, looking round
         var riseTime = 1.0                              // seconds to rear up or come down
-        var whipTime = 1.6                              // two or three lashes
+        var whipTime = 3.0                              // round 3: a tail wag, like walking (was 1.6)
         var stretchTime2 = 2.0                          // held up and stretched
-        var scratchStrokes = 8...12                     // round 2 (developer): longer, was 4…6
+        var scratchStrokes = 12...20                    // round 3 (developer): longer still (was 8…12, 4…6)
         var strokeTime = 0.7
     }
 
@@ -69,8 +69,12 @@ nonisolated struct RestBehaviour {
     private(set) var rear: CGFloat = 0
     /// Phase 4 step 5: 0 = walking crouch, 1 = standing tall, stretched (raw).
     private(set) var stand: CGFloat = 0
-    /// Phase 4 step 5: tail lash, −1…1 (sideways).
+    /// Phase 4 step 5: tail lash, −1…1 (sideways, at the tail base).
     private(set) var whip: CGFloat = 0
+    /// Round 3: the wag as a wave running down the tail (like walking): its phase (radians)
+    /// and strength (0…1, easing in and out).
+    private(set) var whipPhase: CGFloat = 0
+    private(set) var whipStrength: CGFloat = 0
     /// Phase 4 step 5: the front foot scratching (gait leg index 0 or 1), and its offset now:
     /// forward along the body (points) and lift (points).
     private(set) var scratchLeg: Int?
@@ -194,6 +198,7 @@ nonisolated struct RestBehaviour {
 
     private mutating func endSmallActions() {
         whip = 0
+        whipStrength = 0
         scratchLeg = nil
         scratchForward = 0
         scratchLift = 0
@@ -222,8 +227,11 @@ nonisolated struct RestBehaviour {
             if elapsed >= config.whipTime {
                 activity = .none
                 whip = 0
+                whipStrength = 0
             } else {
-                whip = CGFloat(sin(2 * .pi * 1.8 * elapsed) * sin(.pi * elapsed / config.whipTime))
+                whipPhase = CGFloat(2 * .pi * 1.2 * elapsed)
+                whipStrength = CGFloat(sin(.pi * elapsed / config.whipTime))
+                whip = sin(whipPhase) * whipStrength
             }
         case .scratch:
             // A front foot reaches forward a little, comes down and drags back, scraping the ground.

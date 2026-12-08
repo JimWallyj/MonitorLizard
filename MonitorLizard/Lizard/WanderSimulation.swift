@@ -79,6 +79,8 @@ nonisolated struct WanderSimulation {
     /// Phase 4 step 2: stay stopped until `endRest()` (a bask or a look around).
     mutating func holdRest() { pauseRemaining = .greatestFiniteMagnitude }
     mutating func endRest() { pauseRemaining = 0 }
+    /// Phase 4 step 6: stop where it is for a while (a stop along the way, not at a target).
+    mutating func stop(for seconds: Double) { pauseRemaining = max(pauseRemaining, seconds) }
     var isFollowingRoute: Bool { !waypoints.isEmpty }
 
     /// Side view: pick wander targets only to the left or right, so the lizard stays in profile.
