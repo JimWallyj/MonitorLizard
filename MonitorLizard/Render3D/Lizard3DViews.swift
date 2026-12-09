@@ -18,12 +18,15 @@ protocol LizardRendering: AnyObject {
     var gaitConfig: LizardGait.Config? { get }
     func apply(_ pose: LizardPose, simulation: WanderSimulation)
     func setResolutionScale(_ scale: CGFloat)
+    /// Phase 5 step 2: draw the lizard this many times its normal size (0.5…1.5).
+    func setSizeScale(_ scale: CGFloat)
 }
 
 extension LizardRendering {
     var gaitConfig: LizardGait.Config? { nil }
     /// Step 6 test: pixels per point to draw at. Only the manual 3D renderer uses it.
     func setResolutionScale(_ scale: CGFloat) {}
+    func setSizeScale(_ scale: CGFloat) {}
 }
 
 private func squareFrame() -> CGRect {

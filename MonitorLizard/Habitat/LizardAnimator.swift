@@ -70,6 +70,11 @@ final class LizardAnimator: NSObject {
     private var rest = RestBehaviour()
     private var restHeld = false
     private var wasWalking = true
+    /// Phase 5 step 2: the lizard's size (0.5…1.5). The lizard lives in a world measured in its own
+    /// units: everything on screen (bounds, windows, the Dock, the pointer) is divided by this, and
+    /// its position multiplied by it, so every distance (steps, edge gaps, corners, clicks) scales.
+    nonisolated static let sizeKey = "lizardSize"
+    private var sizeScale: CGFloat = 1
     /// Phase 4 step 6 round 2: walking time since the last stop, and when to stop next.
     private var walkedFor: Double = 0
     private var nextStopAfter: Double = 20
@@ -157,6 +162,7 @@ final class LizardAnimator: NSObject {
         kind = newKind
         renderer = Self.makeRenderer(for: newKind)
         renderer.setResolutionScale(preset.resolutionScale)
+        renderer.setSizeScale(sizeScale)
         container.addSubview(renderer.view)
         if let simulation { place(simulation, force: true) }
     }
@@ -198,7 +204,8 @@ final class LizardAnimator: NSObject {
         let now = link.timestamp
         reportRates(at: now)
         let tickStart = CACurrentMediaTime()
-        let bounds = container.bounds
+        applySizeSetting()
+        let bounds = simBounds
 
         var sim = simulation ?? WanderSimulation(start: CGPoint(x: bounds.midX, y: bounds.midY),
                                                  heading: .random(in: -.pi ... .pi),
@@ -507,7 +514,7 @@ final class LizardAnimator: NSObject {
 
         // Side view: feet on the ledge line (Phase 3 step 2); the wander's up/down movement
         // is depth, not height.
-        var viewY = viewMode == .side ? (currentLedge?.y ?? container.bounds.height * 0.75) : center.y
+        var viewY = viewMode == .side ? (currentLedge?.y ?? simBounds.height * 0.75) : center.y
         if viewMode == .side, naturalWalk, let lane = sim.laneY, let ledgeY = currentLedge?.y {
             // During the roll the lane slides from where the lizard is on the wallpaper (just above
             // the edge) onto the edge line itself.
@@ -539,7 +546,8 @@ final class LizardAnimator: NSObject {
             return CGPoint(x: origin.x + b.center.x, y: origin.y + b.center.y)
         }
         let size = renderer.view.frame.size
-        renderer.view.setFrameOrigin(CGPoint(x: screenCenter.x - size.width / 2, y: screenCenter.y - size.height / 2))
+        let shown = CGPoint(x: screenCenter.x * sizeScale, y: screenCenter.y * sizeScale)   // step 2: to screen
+        renderer.view.setFrameOrigin(CGPoint(x: shown.x - size.width / 2, y: shown.y - size.height / 2))
         FrameTimings.add("pose", CACurrentMediaTime() - placeStart)
         renderer.apply(pose, simulation: sim)
         drawsSinceReport += 1
@@ -682,7 +690,7 @@ final class LizardAnimator: NSObject {
 
     /// Ledges and window sides on screen.
     private func scanSurfaces(bounds: CGRect) -> (windows: [ScreenWindow], surfaces: [Ledge]) {
-        let windows = WindowScanner.normalWindows().filter { $0.frame.intersects(bounds) }
+        let windows = simWindows().filter { $0.frame.intersects(bounds) }
         let bottom = dockTop(in: bounds)
         let surfaces = LedgeFinder.ledges(windows: windows, bottomY: bottom, bounds: bounds)
             + LedgeFinder.sides(windows: windows, bounds: bounds, bottomY: bottom)
@@ -748,8 +756,8 @@ final class LizardAnimator: NSObject {
             setSimAngle(ledge.angle, &sim)               // window side: its own coordinates
             sim.laneY = sim.head.y
             currentLedge = ledge
-            currentLedgeWindowOrigin = ledge.windowID.flatMap { WindowScanner.frame(ofWindow: $0)?.origin }
-            currentLedgeWindowSize = ledge.windowID.flatMap { WindowScanner.frame(ofWindow: $0)?.size }
+            currentLedgeWindowOrigin = ledge.windowID.flatMap { simWindowFrame( $0)?.origin }
+            currentLedgeWindowSize = ledge.windowID.flatMap { simWindowFrame( $0)?.size }
             currentLedgeLastFrame = nil
             lastLedgeScan = now
             let inset = min(70, ledge.length / 3)
@@ -927,7 +935,7 @@ final class LizardAnimator: NSObject {
     /// query), so the lizard stays attached while you drag the window.
     private func followLedgeWindow(_ sim: inout WanderSimulation, now: CFTimeInterval) {
         guard let ledge = currentLedge, let id = ledge.windowID, let old = currentLedgeWindowOrigin,
-              let frame = WindowScanner.frame(ofWindow: id) else { return }
+              let frame = simWindowFrame( id) else { return }
         if let size = currentLedgeWindowSize {
             if frame.width < size.width * 0.75 || frame.height < size.height * 0.75 {
                 // Step 5b: shrinking fast (minimising to the Dock, or closing): don't ride along, drop.
@@ -978,7 +986,7 @@ final class LizardAnimator: NSObject {
     /// The screen bottom, or the top of the Dock when it's at the bottom (habitat coordinates).
     private func dockTop(in bounds: CGRect) -> CGFloat {
         guard let screen = container.window?.screen ?? NSScreen.screens.first else { return bounds.maxY - 2 }
-        let dockHeight = max(screen.visibleFrame.minY - screen.frame.minY, 0)
+        let dockHeight = max(screen.visibleFrame.minY - screen.frame.minY, 0) / sizeScale
         return bounds.maxY - dockHeight - 2
     }
 
@@ -988,7 +996,7 @@ final class LizardAnimator: NSObject {
         // Twice a second: re-read the windows; drop a route whose window moved or closed.
         if now - lastWindowScan >= 0.5 {
             lastWindowScan = now
-            windows = WindowScanner.normalWindows().filter { $0.frame.intersects(bounds) }
+            windows = simWindows().filter { $0.frame.intersects(bounds) }
             sim.obstacles = windows.map(\.frame)
             if let followed = followedWindow, sim.isFollowingRoute,
                windows.first(where: { $0.id == followed.id })?.frame != followed.frame {
@@ -1117,7 +1125,7 @@ final class LizardAnimator: NSObject {
             var go = CGPoint(x: d.x + facing.x * 0.6, y: d.y + facing.y * 0.6)
             let g = max(hypot(go.x, go.y), 0.01)
             go = CGPoint(x: go.x / g, y: go.y / g)
-            let b = container.bounds.insetBy(dx: 80, dy: 80)
+            let b = simBounds.insetBy(dx: 80, dy: 80)
             let target = CGPoint(x: min(max(sim.head.x + go.x * 180, b.minX), b.maxX),
                                  y: min(max(sim.head.y + go.y * 180, b.minY), b.maxY))
             sim.follow([target])
@@ -1128,7 +1136,63 @@ final class LizardAnimator: NSObject {
     private func pointerLocation() -> CGPoint? {
         guard let window = container.window else { return nil }
         let inWindow = window.convertPoint(fromScreen: NSEvent.mouseLocation)
-        return container.convert(inWindow, from: nil)
+        let p = container.convert(inWindow, from: nil)
+        return CGPoint(x: p.x / sizeScale, y: p.y / sizeScale)      // step 2: lizard units
+    }
+
+    // MARK: - Size (Phase 5 step 2)
+
+    /// The habitat in lizard units.
+    private var simBounds: CGRect {
+        let b = container.bounds
+        return CGRect(x: b.minX / sizeScale, y: b.minY / sizeScale, width: b.width / sizeScale, height: b.height / sizeScale)
+    }
+
+    private func simRect(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX / sizeScale, y: r.minY / sizeScale, width: r.width / sizeScale, height: r.height / sizeScale)
+    }
+
+    private func simWindows() -> [ScreenWindow] {
+        WindowScanner.normalWindows().map { ScreenWindow(id: $0.id, frame: simRect($0.frame)) }
+    }
+
+    private func simWindowFrame(_ id: Int) -> CGRect? {
+        WindowScanner.frame(ofWindow: id).map(simRect)
+    }
+
+    /// Picks up a new size from the setting. The lizard keeps its place on screen: its coordinates
+    /// are rescaled, its feet rebuilt under it, and its surface found again on the next scan.
+    /// Waits while it's moving between places or falling.
+    private func applySizeSetting() {
+        let stored = UserDefaults.standard.object(forKey: Self.sizeKey) as? Double ?? 1
+        let wanted = CGFloat(min(max(stored, 0.5), 1.5))
+        guard abs(wanted - sizeScale) > 0.001, !moving else { return }
+        if var sim = simulation {
+            // Round 2: everything keeps its place relative to the lizard, so nothing jumps: the
+            // feet move with the body's middle; its surface and corners are rescaled, not found
+            // again (re-finding them pulled it back from part way over a corner).
+            let f = sizeScale / wanted
+            let c = sim.spine.count / 2
+            let middle = sim.spine[c]
+            sim.scale(by: f)
+            simulation = sim
+            gait?.shift(by: sim.spine[c].x - middle.x, dy: sim.spine[c].y - middle.y)
+            func sp(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * f, y: p.y * f) }
+            func sl(_ l: Ledge) -> Ledge {
+                Ledge(y: l.y * f, xRange: (l.xRange.lowerBound * f)...(l.xRange.upperBound * f),
+                      windowID: l.windowID, angle: l.angle)
+            }
+            currentLedge = currentLedge.map(sl)
+            corners = corners.map { CornerLink(x: $0.x * f, sign: $0.sign, next: sl($0.next), shift: sp($0.shift)) }
+            currentLedgeWindowOrigin = currentLedgeWindowOrigin.map(sp)
+            currentLedgeWindowSize = currentLedgeWindowSize.map { CGSize(width: $0.width * f, height: $0.height * f) }
+            currentLedgeLastFrame = nil
+            windows = []
+            followedWindow = nil
+        }
+        sizeScale = wanted
+        renderer.setSizeScale(wanted)
+        TestControls.log("Monitor Lizard: size \(Int((wanted * 100).rounded()))%")
     }
 
     /// Prints the real tick and draw rates to Xcode's console every 5 seconds.

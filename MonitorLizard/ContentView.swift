@@ -13,6 +13,9 @@ struct ContentView: View {
     @AppStorage(RendererKind.storageKey) private var rendererRaw = RendererKind.realModel.rawValue
     @AppStorage(TestControls.visibleKey) private var testControls = false
     @AppStorage(AppDelegate.showInDockKey) private var showInDock = false
+    @AppStorage(LizardAnimator.sizeKey) private var size = 1.0
+    /// While dragging the size slider: the lizard changes size when you let go.
+    @State private var sizeDraft: Double?
     @AppStorage(LizardView.storageKey) private var viewRaw = "auto"
     @AppStorage(BehaviourBrain.fastKey) private var fastChoices = false
     @AppStorage(RestBehaviour.testKey) private var restTest = "normal"
@@ -65,6 +68,22 @@ struct ContentView: View {
                     .accessibilityLabel("Energy")
                     .accessibilityValue(energy < 0.34 ? "Calm" : energy > 0.66 ? "Lively" : "Normal")
                 Text("Lively").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Text("Size")
+                Slider(value: Binding(get: { sizeDraft ?? size }, set: { sizeDraft = $0 }),
+                       in: 0.5...1.5,
+                       onEditingChanged: { editing in
+                           if !editing, let draft = sizeDraft {
+                               size = draft
+                               sizeDraft = nil
+                           }
+                       })
+                .accessibilityLabel("Size")
+                .accessibilityValue("\(Int(((sizeDraft ?? size) * 100).rounded())) percent")
+                Text("\(Int(((sizeDraft ?? size) * 100).rounded()))%")
+                    .monospacedDigit()
+                    .frame(width: 44, alignment: .trailing)
             }
             Toggle("Click to wake", isOn: $clickToWake)
             Toggle("Show in Dock", isOn: $showInDock)

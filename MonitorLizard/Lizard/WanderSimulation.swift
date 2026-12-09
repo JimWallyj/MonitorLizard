@@ -124,6 +124,30 @@ nonisolated struct WanderSimulation {
         target = CGPoint(x: target.x + dx, y: target.y + dy)
         waypoints = waypoints.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
     }
+    /// Phase 5 step 2: scales the lizard's coordinates by `f` about the origin (the lizard's size
+    /// changed: the world it walks in is measured in lizard-sized units, so the same screen spot has
+    /// new coordinates). On screen nothing moves.
+    mutating func scale(by f: CGFloat) {
+        guard f != 1, f > 0 else { return }
+        func s(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * f, y: p.y * f) }
+        spine = spine.map(s)
+        target = s(target)
+        waypoints = waypoints.map(s)
+        obstacles = obstacles.map { CGRect(x: $0.minX * f, y: $0.minY * f, width: $0.width * f, height: $0.height * f) }
+        laneY = laneY.map { $0 * f }
+        walkRangeX = walkRangeX.map { ($0.lowerBound * f)...($0.upperBound * f) }
+        // The body itself keeps its own length in lizard units: re-space it about its middle, so on
+        // screen it grows or shrinks around its centre.
+        let n = spine.count, c = n / 2, gap = config.segmentSpacing
+        func step(_ from: CGPoint, toward p: CGPoint) -> CGPoint {
+            let d = hypot(p.x - from.x, p.y - from.y)
+            guard d > 0.0001 else { return p }
+            return CGPoint(x: from.x + (p.x - from.x) / d * gap, y: from.y + (p.y - from.y) / d * gap)
+        }
+        if c + 1 < n { for i in (c + 1)..<n { spine[i] = step(spine[i - 1], toward: spine[i]) } }
+        if c > 0 { for i in stride(from: c - 1, through: 0, by: -1) { spine[i] = step(spine[i + 1], toward: spine[i]) } }
+    }
+
     /// Areas wander targets should avoid (e.g. windows, so it doesn't head behind them).
     var obstacles: [CGRect] = []
 

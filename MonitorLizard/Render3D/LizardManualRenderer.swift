@@ -42,6 +42,28 @@ final class LizardManualRenderer: LizardRendering {
     func setResolutionScale(_ scale: CGFloat) {
         preferredScale = scale
     }
+
+    /// Phase 5 step 2: the whole picture (lizard and shadow) is drawn `scale` times bigger: the view
+    /// grows, the drawing layers are magnified about its centre, and the Metal drawable gets more
+    /// pixels so it stays sharp. The scene and camera don't change.
+    private var sizeScale: CGFloat = 1
+    func setSizeScale(_ scale: CGFloat) {
+        guard scale != sizeScale, scale > 0 else { return }
+        sizeScale = scale
+        let side = Lizard3DModel.viewSize * scale
+        let center = CGPoint(x: view.frame.midX, y: view.frame.midY)
+        view.frame = CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+        // Round 2: no implicit Core Animation here. By default a change to a layer's frame or
+        // transform animates over 0.25 s, which made the lizard swoop off and back on each resize.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        content.setAffineTransform(.identity)
+        content.frame = CGRect(x: (side - Lizard3DModel.viewSize) / 2, y: (side - Lizard3DModel.viewSize) / 2,
+                               width: Lizard3DModel.viewSize, height: Lizard3DModel.viewSize)
+        content.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+        CATransaction.commit()
+    }
+    private let content = CALayer()
     let view: NSView
 
     init(scene: any LizardScene3D = Lizard3DModel()) {
@@ -59,9 +81,12 @@ final class LizardManualRenderer: LizardRendering {
         // the lizard's drawing.
         let container = CALayer()
         container.frame = hostView.bounds
-        metalLayer.frame = hostView.bounds
-        container.addSublayer(shadow.layer)
-        container.addSublayer(metalLayer)
+        // Phase 5 step 2: the shadow and lizard sit in `content`, which is magnified for the size setting.
+        content.frame = hostView.bounds
+        metalLayer.frame = content.bounds
+        content.addSublayer(shadow.layer)
+        content.addSublayer(metalLayer)
+        container.addSublayer(content)
         hostView.layer = container
         hostView.wantsLayer = true
         view = hostView
@@ -95,8 +120,9 @@ final class LizardManualRenderer: LizardRendering {
         // Skip this tick if the GPU hasn't finished the previous frame.
         guard let renderer, !frameInFlight else { return false }
 
-        let scale = min(preferredScale, view.window?.backingScaleFactor ?? 2)
-        let side = Lizard3DModel.viewSize * scale
+        // Phase 5 step 2: more pixels when drawn bigger, so the magnified lizard stays sharp.
+        let scale = min(preferredScale, view.window?.backingScaleFactor ?? 2) * sizeScale
+        let side = (Lizard3DModel.viewSize * scale).rounded()
         if metalLayer.contentsScale != scale { metalLayer.contentsScale = scale }
         if metalLayer.drawableSize.width != side {
             metalLayer.drawableSize = CGSize(width: side, height: side)
