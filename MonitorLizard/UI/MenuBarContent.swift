@@ -26,7 +26,7 @@ struct MenuBarContent: View {
 
         Divider()
 
-        Button("Show Control Window") {
+        Button("Open Monitor Lizard…") {
             openWindow(id: WindowID.control)
             NSApplication.shared.activate()
         }

@@ -167,7 +167,7 @@ nonisolated struct LizardGait {
                 let rest = Self.restSpot(for: leg, spine: sim.spine, config: config)
                 let landing = PlaceholderLizardRenderer.offset(rest, by: f, config.stepTrigger * config.stepLead)
                 let behind = PlaceholderLizardRenderer.offset(rest, by: f, -config.stepTrigger)
-                print("Monitor Lizard: gait \(leg.isFront ? "front" : "back") foot: rest \(Int(WanderSimulation.distance(rest, root))) pt "
+                TestControls.log("Monitor Lizard: gait \(leg.isFront ? "front" : "back") foot: rest \(Int(WanderSimulation.distance(rest, root))) pt "
                       + "from joint, landing \(Int(WanderSimulation.distance(landing, root))) pt, "
                       + "at step time \(Int(WanderSimulation.distance(behind, root))) pt "
                       + "(reach \(Int((leg.isFront ? config.frontGroundReach : config.backGroundReach) ?? 0)) pt)")

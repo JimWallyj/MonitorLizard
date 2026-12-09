@@ -62,7 +62,7 @@ final class HabitatController: HabitatPresenting {
     private var primaryScreen: NSScreen? { NSScreen.screens.first }
 
     private var currentRendererKind: RendererKind {
-        RendererKind(rawValue: UserDefaults.standard.string(forKey: RendererKind.storageKey) ?? "") ?? .canvas2D
+        RendererKind(rawValue: UserDefaults.standard.string(forKey: RendererKind.storageKey) ?? "") ?? .realModel
     }
 
     /// nil = Auto (the lizard chooses; the default).

@@ -2,15 +2,17 @@
 //  ContentView.swift
 //  MonitorLizard
 //
-//  The small control window: Start / Pause / Stop, plus (Phase 1 only) a
-//  test switch for the renderer.
+//  The control window: Start / Pause / Stop and the lizard's settings.
+//  Phase 5 step 1: the developer test controls show only after ⌥⇧⌘L.
 //
 
 import SwiftUI
 
 struct ContentView: View {
     @Environment(LizardController.self) private var controller
-    @AppStorage(RendererKind.storageKey) private var rendererRaw = RendererKind.canvas2D.rawValue
+    @AppStorage(RendererKind.storageKey) private var rendererRaw = RendererKind.realModel.rawValue
+    @AppStorage(TestControls.visibleKey) private var testControls = false
+    @AppStorage(AppDelegate.showInDockKey) private var showInDock = false
     @AppStorage(LizardView.storageKey) private var viewRaw = "auto"
     @AppStorage(BehaviourBrain.fastKey) private var fastChoices = false
     @AppStorage(RestBehaviour.testKey) private var restTest = "normal"
@@ -56,34 +58,6 @@ struct ContentView: View {
 
             Divider()
 
-            Picker("Renderer (test)", selection: $rendererRaw) {
-                ForEach(RendererKind.allCases) { kind in
-                    Text(kind.displayName).tag(kind.rawValue)
-                }
-            }
-            .pickerStyle(.menu)
-
-            Picker("View (test)", selection: $viewRaw) {
-                Text("Auto (lizard chooses)").tag("auto")
-                ForEach(LizardView.allCases) { view in
-                    Text(view.displayName).tag(view.rawValue)
-                }
-            }
-            .pickerStyle(.menu)
-
-            Toggle("Fast choices (test)", isOn: $fastChoices)
-                .disabled(viewRaw != "auto")
-            Picker("Rests (test)", selection: $restTest) {
-                Text("Normal").tag("normal")
-                Text("Always bask").tag("bask")
-                Text("Always look around").tag("look")
-                Text("Always sleep (30–45 s)").tag("sleep")
-                Text("Always rear up").tag("tripod")
-                Text("Always stretch").tag("stretch")
-                Text("Always scratch").tag("scratch")
-                Text("Always tail whip").tag("whip")
-            }
-            .pickerStyle(.menu)
             HStack {
                 Text("Energy")
                 Text("Calm").font(.caption).foregroundStyle(.secondary)
@@ -93,44 +67,94 @@ struct ContentView: View {
                 Text("Lively").font(.caption).foregroundStyle(.secondary)
             }
             Toggle("Click to wake", isOn: $clickToWake)
-            Toggle("Look at me (test)", isOn: $forceLook)
-            Toggle("Follow window edges (test)", isOn: $followEdges)
+            Toggle("Show in Dock", isOn: $showInDock)
+                .help("Off: the lizard lives in the menu bar only. On: also in the Dock and ⌘-Tab.")
 
-            Picker("Performance (test)", selection: $presetRaw) {
-                ForEach(PerformancePreset.allCases) { preset in
-                    Text(preset.displayName).tag(preset.rawValue)
+            // Phase 5 step 1: developer test controls, shown with ⌥⇧⌘L.
+            if testControls {
+                Divider()
+                Text("Test controls (⌥⇧⌘L hides them)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Picker("Renderer (test)", selection: $rendererRaw) {
+                    ForEach(RendererKind.allCases) { kind in
+                        Text(kind.displayName).tag(kind.rawValue)
+                    }
                 }
-            }
-            .pickerStyle(.menu)
+                .pickerStyle(.menu)
 
-            Picker("Lighting (test)", selection: $lightingRaw) {
-                ForEach(LightingPreset.allCases) { preset in
-                    Text(preset.displayName).tag(preset.rawValue)
+                Picker("View (test)", selection: $viewRaw) {
+                    Text("Auto (lizard chooses)").tag("auto")
+                    ForEach(LizardView.allCases) { view in
+                        Text(view.displayName).tag(view.rawValue)
+                    }
                 }
-            }
-            .pickerStyle(.menu)
+                .pickerStyle(.menu)
 
-            Picker("Shadow (test)", selection: $shadowRaw) {
-                ForEach(ShadowPreset.allCases) { preset in
-                    Text(preset.displayName).tag(preset.rawValue)
+                Toggle("Fast choices (test)", isOn: $fastChoices)
+                    .disabled(viewRaw != "auto")
+                Picker("Rests (test)", selection: $restTest) {
+                    Text("Normal").tag("normal")
+                    Text("Always bask").tag("bask")
+                    Text("Always look around").tag("look")
+                    Text("Always sleep (30–45 s)").tag("sleep")
+                    Text("Always rear up").tag("tripod")
+                    Text("Always stretch").tag("stretch")
+                    Text("Always scratch").tag("scratch")
+                    Text("Always tail whip").tag("whip")
                 }
-            }
-            .pickerStyle(.menu)
+                .pickerStyle(.menu)
+                Toggle("Look at me (test)", isOn: $forceLook)
+                Toggle("Follow window edges (test)", isOn: $followEdges)
 
-            Toggle("Long rests (test)", isOn: $longRests)
-            Toggle("Natural walk (test)", isOn: $naturalWalk)
-            Toggle("Half speed (test)", isOn: $halfSpeed)
-            Toggle("Prefer window sides (test)", isOn: $preferSides)
-
-            Picker("Breathing (test)", selection: $breathingRaw) {
-                ForEach(BreathingPreset.allCases) { preset in
-                    Text(preset.displayName).tag(preset.rawValue)
+                Picker("Performance (test)", selection: $presetRaw) {
+                    ForEach(PerformancePreset.allCases) { preset in
+                        Text(preset.displayName).tag(preset.rawValue)
+                    }
                 }
+                .pickerStyle(.menu)
+
+                Picker("Lighting (test)", selection: $lightingRaw) {
+                    ForEach(LightingPreset.allCases) { preset in
+                        Text(preset.displayName).tag(preset.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                Picker("Shadow (test)", selection: $shadowRaw) {
+                    ForEach(ShadowPreset.allCases) { preset in
+                        Text(preset.displayName).tag(preset.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                Toggle("Long rests (test)", isOn: $longRests)
+                Toggle("Natural walk (test)", isOn: $naturalWalk)
+                Toggle("Half speed (test)", isOn: $halfSpeed)
+                Toggle("Prefer window sides (test)", isOn: $preferSides)
+
+                Picker("Breathing (test)", selection: $breathingRaw) {
+                    ForEach(BreathingPreset.allCases) { preset in
+                        Text(preset.displayName).tag(preset.rawValue)
+                    }
+                }
+                .pickerStyle(.menu)
             }
-            .pickerStyle(.menu)
         }
         .padding(24)
         .frame(width: 340)
+        .background {
+            // Phase 5 step 1 round 2: ⌥⇧⌘L also as a keyboard shortcut on an invisible button, in case
+            // the app-wide key monitor doesn't see the keys (the window just needs to be in front).
+            Button("Toggle test controls") {
+                testControls.toggle()
+                if !testControls { TestControls.resetToDefaults() }
+            }
+            .keyboardShortcut("l", modifiers: [.command, .option, .shift])
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
     }
 }
 

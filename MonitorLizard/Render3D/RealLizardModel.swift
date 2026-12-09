@@ -84,7 +84,7 @@ final class RealLizardModel: LizardScene3D {
             carrier.components.set(ImageBasedLightReceiverComponent(imageBasedLight: sky))
             if let lighting { applyLighting(lighting) }
         } catch {
-            print("Monitor Lizard: couldn't make the sky light: \(error)")
+            TestControls.log("Monitor Lizard: couldn't make the sky light: \(error)")
         }
     }
 
@@ -100,7 +100,7 @@ final class RealLizardModel: LizardScene3D {
         } else {
             sky.components.remove(ImageBasedLightComponent.self)
         }
-        print("Monitor Lizard: lighting \(preset.displayName)")
+        TestControls.log("Monitor Lizard: lighting \(preset.displayName)")
     }
 
     func apply(_ pose: LizardPose) {
@@ -119,9 +119,9 @@ final class RealLizardModel: LizardScene3D {
             carrier.isEnabled = false          // shown after the first pose
             self.rig = rig
             gaitConfig = rig.gaitConfig
-            print(rig.summary)
+            TestControls.log(rig.summary)
         } catch {
-            print("Monitor Lizard: couldn't load the real lizard: \(error)")
+            TestControls.log("Monitor Lizard: couldn't load the real lizard: \(error)")
         }
     }
 
@@ -371,13 +371,13 @@ final class RealLizardRig {
                   try swell("Spine3", side: 0.08, up: 0.03, throat: false),
                   try swell("Neck1", side: 0.07, up: 0.10, throat: true)]
         let axisNames = ["X", "Y", "Z"]
-        print("Monitor Lizard: breathing bones " + swells.map {
+        TestControls.log("Monitor Lizard: breathing bones " + swells.map {
             "\(shortNames[$0.joint]) side=\(axisNames[$0.sideAxis]) up=\(axisNames[$0.upAxis])"
         }.joined(separator: ", "))
 
         tongue = LizardTongue(length: min(2 * headLength, 36))
         model.addChild(tongue.root)
-        print("Monitor Lizard: head \(Int(headLength)) pt long; tongue \(Int(min(2 * headLength, 36))) pt.")
+        TestControls.log("Monitor Lizard: head \(Int(headLength)) pt long; tongue \(Int(min(2 * headLength, 36))) pt.")
 
         // Bones that follow the path. Forward bones point toward the head.
         var bones: [ChainBone] = []
@@ -456,7 +456,7 @@ final class RealLizardRig {
         // 0.161; crouch 35% + 48% of 0.161 = 0.134.)
         let baskDrop = (hipHeights.min() ?? 0) * 0.48
         self.baskDrop = baskDrop
-        print(String(format: "Monitor Lizard: basking sinks the body %.1f pt", baskDrop * ppu))
+        TestControls.log(String(format: "Monitor Lizard: basking sinks the body %.1f pt", baskDrop * ppu))
 
         // Stride room (points): how far a planted foot can end up behind or ahead of
         // its rest spot before the leg would have to over-stretch.
@@ -483,7 +483,7 @@ final class RealLizardRig {
         // its shoulder/hip in the model, in points.
         for (name, leg) in [("front", legList[1]), ("back", legList[3])] {
             let rest = simd_length(flat(pos(leg.end) - pos(leg.root))) * ppu
-            print("Monitor Lizard: \(name) leg reaches \(String(format: "%.1f", Double(groundReach(leg)))) pt "
+            TestControls.log("Monitor Lizard: \(name) leg reaches \(String(format: "%.1f", Double(groundReach(leg)))) pt "
                   + "along the ground; foot rests \(String(format: "%.1f", Double(rest))) pt from the joint; "
                   + "leg \(String(format: "%.1f", Double((leg.upper + leg.lower) * ppu))) pt long")
         }
@@ -900,7 +900,7 @@ final class RealLizardRig {
         legSolves += 1
         if droop < 0.001, rawDistance > (leg.upper + leg.lower) * 0.995 { plantedOutOfReach += 1 }
         if legSolves >= 800 {
-            print("Monitor Lizard: planted feet out of reach \(plantedOutOfReach * 100 / legSolves)% of the time")
+            TestControls.log("Monitor Lizard: planted feet out of reach \(plantedOutOfReach * 100 / legSolves)% of the time")
             legSolves = 0
             plantedOutOfReach = 0
         }

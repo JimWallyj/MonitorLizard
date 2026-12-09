@@ -222,9 +222,9 @@ final class LizardAnimator: NSObject {
                 / Energy.calmness(Energy.current)
             let before = brain.wanted
             if brain.update(current: viewMode, isMoving: moving, canLeave: !rest.holdsStill, deltaTime: deltaTime) {
-                print("Monitor Lizard: decided to go to \(placeName(brain.wanted))")
+                TestControls.log("Monitor Lizard: decided to go to \(placeName(brain.wanted))")
             } else if brain.wanted != before {
-                print("Monitor Lizard: change of plan: staying on \(placeName(brain.wanted)) instead of going to \(placeName(before))")
+                TestControls.log("Monitor Lizard: change of plan: staying on \(placeName(brain.wanted)) instead of going to \(placeName(before))")
             }
             requestedView = brain.wanted
         }
@@ -280,7 +280,7 @@ final class LizardAnimator: NSObject {
         sim.step(by: walkDelta, in: surfaceBounds(walkBounds))
         if sim.unstuckCount != unstuckBefore {
             let range = sim.walkRangeX.map { "\(Int($0.lowerBound))…\(Int($0.upperBound))" } ?? "none"
-            print("Monitor Lizard: was walking on the spot; new target. head \(Int(sim.head.x)),\(Int(sim.head.y)) "
+            TestControls.log("Monitor Lizard: was walking on the spot; new target. head \(Int(sim.head.x)),\(Int(sim.head.y)) "
                   + "lane \(sim.laneY.map { String(Int($0)) } ?? "none") range \(range) view \(viewMode)")
         }
         // Phase 4 step 6 round 2: stop now and then along the way, not only on reaching a target.
@@ -346,7 +346,7 @@ final class LizardAnimator: NSObject {
             case .tailWhip: what = "lashing its tail"
             default: what = "looking around"
             }
-            print("Monitor Lizard: \(what) on \(placeName(viewMode))")
+            TestControls.log("Monitor Lizard: \(what) on \(placeName(viewMode))")
         }
         let wasAsleepActivity = rest.activity == .sleep && rest.stage == .down
         rest.update(deltaTime: deltaTime)
@@ -361,11 +361,11 @@ final class LizardAnimator: NSObject {
             hurryAway(from: from, &sim)
             hurryUntil = now + 2.0
         }
-        if wasAsleepActivity, rest.activity == .sleep, rest.stage != .down { print("Monitor Lizard: waking up") }
+        if wasAsleepActivity, rest.activity == .sleep, rest.stage != .down { TestControls.log("Monitor Lizard: waking up") }
         if restHeld, !rest.holdsStill, !noticeHeld, pendingHurry == nil {
             sim.endRest()
             restHeld = false
-            print("Monitor Lizard: up and walking again")
+            TestControls.log("Monitor Lizard: up and walking again")
         }
         wasWalking = sim.isWalking
         if viewMode == .side, !moving,
@@ -601,7 +601,7 @@ final class LizardAnimator: NSObject {
             currentLedgeWindowOrigin = ledge.windowID.flatMap { id in windows.first { $0.id == id }?.frame.origin }
             currentLedgeWindowSize = ledge.windowID.flatMap { id in windows.first { $0.id == id }?.frame.size }
             currentLedgeLastFrame = nil
-            print("Monitor Lizard: on \(describe(ledge)) (\(Int(ledge.length)) pt long); \(surfaces.count) surfaces found")
+            TestControls.log("Monitor Lizard: on \(describe(ledge)) (\(Int(ledge.length)) pt long); \(surfaces.count) surfaces found")
         }
         if let ledge = currentLedge {
             // Head targets stay well inside the ends, so the turn-arounds happen on the surface.
@@ -662,7 +662,7 @@ final class LizardAnimator: NSObject {
         // Keep walking (scrambling) straight on while it falls.
         let ahead = CGPoint(x: sim.head.x + cos(sim.heading) * 80, y: sim.laneY ?? sim.head.y)
         sim.follow([ahead])
-        print("Monitor Lizard: its surface went away; falling")
+        TestControls.log("Monitor Lizard: its surface went away; falling")
     }
 
     /// Round 2: the whole lizard is over the corner: switch to the next surface's coordinates.
@@ -677,7 +677,7 @@ final class LizardAnimator: NSObject {
         corners = []
         sim.walkRangeX = nil
         lastLedgeScan = 0                       // corners and walking range for the new surface
-        print("Monitor Lizard: over the corner onto \(describe(link.next))")
+        TestControls.log("Monitor Lizard: over the corner onto \(describe(link.next))")
     }
 
     /// Ledges and window sides on screen.
@@ -759,7 +759,7 @@ final class LizardAnimator: NSObject {
             sideBlend = 0
             keepWalkingAlongLedge(&sim, direction: direction)
             move = .rolling(toSide: true, progress: 0, direction: direction)
-            print("Monitor Lizard: rolling onto \(describe(ledge))")
+            TestControls.log("Monitor Lizard: rolling onto \(describe(ledge))")
             return bounds
 
         case .rolling(let toSide, let progress, let direction):
@@ -803,7 +803,7 @@ final class LizardAnimator: NSObject {
             sim = comingBackIn(through: edge, near: center, from: sim, bounds: bounds)
             gait = nil
             move = .onEdge
-            print("Monitor Lizard: coming back in on the \(nextView == .belly ? "glass" : "wallpaper")")
+            TestControls.log("Monitor Lizard: coming back in on the \(nextView == .belly ? "glass" : "wallpaper")")
             return offScreenBounds
 
         case .onEdge:
@@ -842,7 +842,7 @@ final class LizardAnimator: NSObject {
             currentLedgeWindowOrigin = nil
             corners = []
             move = .none
-            print("Monitor Lizard: landed on the wallpaper")
+            TestControls.log("Monitor Lizard: landed on the wallpaper")
             return bounds
         }
     }
@@ -877,7 +877,7 @@ final class LizardAnimator: NSObject {
         let aligned = Ledge.toScreen(CGPoint(x: x + direction * 20, y: lane), angle: ledge.angle)
         sim.follow([approach, aligned])
         move = .toLedge(ledge, direction: direction)
-        print("Monitor Lizard: heading for \(describe(ledge))")
+        TestControls.log("Monitor Lizard: heading for \(describe(ledge))")
     }
 
     /// While rolling, keep the lizard walking steadily along the ledge.
@@ -902,7 +902,7 @@ final class LizardAnimator: NSObject {
         }
         sim.follow([exit])
         move = .offEdge(next: next, edge: edge)
-        print("Monitor Lizard: going round the \(edge) edge of the screen")
+        TestControls.log("Monitor Lizard: going round the \(edge) edge of the screen")
     }
 
     /// A fresh lizard just outside `edge`, facing in, with a route back onto the screen.
@@ -1081,12 +1081,12 @@ final class LizardAnimator: NSObject {
         switch rest.activity {
         case .bask, .sleep:
             // Startled: jolts up, head high, then hurries off before settling into its prowl.
-            print("Monitor Lizard: clicked: startled")
+            TestControls.log("Monitor Lizard: clicked: startled")
             rest.startle()
             pendingHurry = pointer
         default:
             // Resting or looking around: turns to look at the pointer, flicks its tongue, walks on.
-            print("Monitor Lizard: clicked: takes a look")
+            TestControls.log("Monitor Lizard: clicked: takes a look")
             rest.interrupt()
             tongue.flickSoon()
             noticeUntil = now + 1.6
@@ -1141,12 +1141,12 @@ final class LizardAnimator: NSObject {
         let elapsed = now - lastReportTime
         guard elapsed >= 5 else { return }
         let walking = simulation?.isWalking ?? true
-        print(String(format: "Monitor Lizard: %.1f ticks/s, %.1f frames drawn/s (asked for %.0f, %@)",
+        TestControls.log(String(format: "Monitor Lizard: %.1f ticks/s, %.1f frames drawn/s (asked for %.0f, %@)",
                      Double(ticksSinceReport) / elapsed,
                      Double(drawsSinceReport) / elapsed,
                      currentRate,
                      walking ? "walking" : "resting"))
-        print(FrameTimings.report(over: elapsed))
+        TestControls.log(FrameTimings.report(over: elapsed))
         ticksSinceReport = 0
         drawsSinceReport = 0
         self.lastReportTime = now

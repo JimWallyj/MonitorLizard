@@ -73,7 +73,7 @@ final class LizardManualRenderer: LizardRendering {
             renderer.activeCamera = model.camera
             self.renderer = renderer
         } catch {
-            print("Monitor Lizard: RealityRenderer unavailable: \(error)")
+            TestControls.log("Monitor Lizard: RealityRenderer unavailable: \(error)")
             self.renderer = nil
         }
     }
@@ -124,7 +124,7 @@ final class LizardManualRenderer: LizardRendering {
             return true
         } catch {
             frameInFlight = false
-            print("Monitor Lizard: render failed: \(error)")
+            TestControls.log("Monitor Lizard: render failed: \(error)")
             return false
         }
     }
