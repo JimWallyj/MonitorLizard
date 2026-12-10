@@ -42,9 +42,9 @@ struct ContentView: View {
             Text("Monitor Lizard")
                 .font(.title2.bold())
 
-            Label(controller.state.displayName, systemImage: controller.state.symbolName)
+            Label(controller.statusText, systemImage: controller.statusSymbol)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Status: \(controller.state.displayName)")
+                .accessibilityLabel("Status: \(controller.statusText)")
 
             HStack(spacing: 12) {
                 Button(controller.startTitle) { controller.start() }

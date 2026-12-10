@@ -113,6 +113,19 @@ nonisolated struct RestBehaviour {
         remaining = 0.35
         quick = true
     }
+    /// Phase 5 step 3 (Reduce Motion): lie down and sleep now, wherever it is, until `wakeFromSleep()`.
+    mutating func sleepNow() {
+        endSmallActions()
+        activity = .sleep
+        stage = .down
+        remaining = .greatestFiniteMagnitude
+    }
+    /// Ends an open-ended sleep: it wakes with its stretch as usual.
+    mutating func wakeFromSleep() {
+        guard activity == .sleep, stage == .down else { return }
+        remaining = 0
+    }
+
     /// Clicked while resting or looking around: just stop looking around.
     mutating func interrupt() {
         if activity == .lookAround { activity = .none; remaining = 0 }

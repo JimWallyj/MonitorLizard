@@ -76,6 +76,8 @@ final class LizardAnimator: NSObject {
     nonisolated static let sizeKey = "lizardSize"
     private var sizeScale: CGFloat = 1
     /// Phase 4 step 6 round 2: walking time since the last stop, and when to stop next.
+    /// Phase 5 step 3: Reduce Motion is on and the lizard has been put to sleep for it.
+    private var reduceMotionSleep = false
     private var walkedFor: Double = 0
     private var nextStopAfter: Double = 20
     /// Phase 4 step 4: click-to-wake.
@@ -127,10 +129,21 @@ final class LizardAnimator: NSObject {
 
     var isPaused = false {
         didSet {
-            displayLink?.isPaused = isPaused
             lastTimestamp = nil
+            if isPaused, simulation != nil, displayLink != nil {
+                // Phase 5 step 3: tongue in before freezing. Draw a few more (frozen) frames with
+                // it retracted, then stop the clock.
+                tongue.retractNow()
+                framesBeforePause = 3
+                displayLink?.isPaused = false
+            } else {
+                framesBeforePause = 0
+                displayLink?.isPaused = isPaused
+            }
         }
     }
+    /// Frozen frames still to draw before the clock stops (so the tongue is seen going in).
+    private var framesBeforePause = 0
 
     init(container: NSView, kind: RendererKind) {
         self.container = container
@@ -201,6 +214,13 @@ final class LizardAnimator: NSObject {
     // MARK: - Frame loop
 
     @objc private func tick(_ link: CADisplayLink) {
+        if framesBeforePause > 0 {
+            // Pausing: nothing moves; just redraw with the tongue in, then stop.
+            if let simulation { place(simulation, force: true) }
+            framesBeforePause -= 1
+            if framesBeforePause == 0 { link.isPaused = true }
+            return
+        }
         let now = link.timestamp
         reportRates(at: now)
         let tickStart = CACurrentMediaTime()
@@ -240,6 +260,7 @@ final class LizardAnimator: NSObject {
             // A move or a fall cuts a bask or look-around short; it eases out as it goes.
             rest.cancel()
             if restHeld { sim.endRest(); restHeld = false }
+            reduceMotionSleep = false          // falls asleep again once it has landed
         }
         if moving, pendingHurry != nil || noticeHeld {
             pendingHurry = nil
@@ -289,6 +310,22 @@ final class LizardAnimator: NSObject {
             let range = sim.walkRangeX.map { "\(Int($0.lowerBound))…\(Int($0.upperBound))" } ?? "none"
             TestControls.log("Monitor Lizard: was walking on the spot; new target. head \(Int(sim.head.x)),\(Int(sim.head.y)) "
                   + "lane \(sim.laneY.map { String(Int($0)) } ?? "none") range \(range) view \(viewMode)")
+        }
+        // Phase 5 step 3: with Reduce Motion on, the lizard stops and sleeps where it is (it stays out,
+        // still but for its breathing) until Reduce Motion is turned off; then it wakes and stretches.
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion, !reduceMotionSleep, !moving {
+            rest.cancel()
+            rest.sleepNow()
+            if !restHeld { sim.holdRest(); restHeld = true }
+            noticeHeld = false
+            pendingHurry = nil
+            reduceMotionSleep = true
+            TestControls.log("Monitor Lizard: Reduce Motion: going to sleep")
+        } else if !reduceMotion, reduceMotionSleep {
+            rest.wakeFromSleep()
+            reduceMotionSleep = false
+            TestControls.log("Monitor Lizard: Reduce Motion off: waking up")
         }
         // Phase 4 step 6 round 2: stop now and then along the way, not only on reaching a target.
         if sim.isWalking, !moving, !sim.isFollowingRoute, !restHeld, !noticeHeld, pendingHurry == nil,
@@ -1073,7 +1110,7 @@ final class LizardAnimator: NSObject {
         guard let view = container as? HabitatView, let window = container.window else { return }
         let enabled = UserDefaults.standard.object(forKey: Self.clickToWakeKey) as? Bool ?? true
         var over = false
-        if enabled, !moving, !sim.isWalking || rest.holdsStill, rest.activity != .startle,
+        if enabled, !moving, !reduceMotionSleep, !sim.isWalking || rest.holdsStill, rest.activity != .startle,
            pendingHurry == nil, let p = pointerLocation() {
             over = bodyOnScreen.contains { hypot($0.x - p.x, $0.y - p.y) < 12 }
         }

@@ -75,3 +75,19 @@ struct SleepTests {
         }
     }
 }
+
+/// Phase 5 step 3: Reduce Motion puts the lizard to sleep until it's turned off.
+struct ReduceMotionSleepTests {
+
+    @Test func sleepsUntilWokenThenStretches() {
+        var r = RestBehaviour(seed: 7)
+        r.sleepNow()
+        for _ in 0..<(20 * 600) { r.update(deltaTime: 0.05) }     // ten minutes: still asleep
+        #expect(r.isAsleep)
+        r.wakeFromSleep()
+        for _ in 0..<(20 * 3) { r.update(deltaTime: 0.05) }
+        #expect(r.stage == .stretching || r.activity == .none)
+        for _ in 0..<(20 * 6) { r.update(deltaTime: 0.05) }
+        #expect(!r.holdsStill)
+    }
+}

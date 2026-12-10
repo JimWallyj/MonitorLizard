@@ -62,6 +62,16 @@ nonisolated struct TongueFlick {
         timer = Double.random(in: 0.5...2.0, using: &rng)
     }
 
+    /// Phase 5 step 3: tongue straight back in (the lizard is being paused; it shouldn't freeze
+    /// with its tongue out).
+    mutating func retractNow() {
+        phase = .idle
+        flicksLeft = 0
+        shape.out = 0
+        shape.wave = 0
+        timer = Double.random(in: config.restingInterval, using: &rng)
+    }
+
     /// Phase 4 step 4: flick right away (a burst of one or two), unless one is under way.
     mutating func flickSoon() {
         guard phase == .idle else { return }

@@ -13,7 +13,7 @@ struct MenuBarContent: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text("Lizard: \(controller.state.displayName)")
+        Text("Lizard: \(controller.statusText)")
 
         Divider()
 

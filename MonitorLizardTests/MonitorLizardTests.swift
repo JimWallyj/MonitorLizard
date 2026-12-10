@@ -81,3 +81,42 @@ struct LizardControllerTests {
         #expect(habitat.calls == ["show", "hide", "show"])
     }
 }
+
+/// Phase 5 step 3: automatic pausing.
+@MainActor
+struct AutoPauseTests {
+
+    @Test func pausesAndResumesWithTheSystem() {
+        let habitat = FakeHabitat()
+        let controller = LizardController(habitat: habitat)
+        controller.start()
+        controller.setAutoPause(.lowPower)
+        #expect(controller.isAutoPaused)
+        #expect(controller.statusText == "Paused automatically: Low Power Mode")
+        controller.setAutoPause(nil)
+        #expect(!controller.isAutoPaused)
+        #expect(habitat.calls == ["show", "pause", "resume"])
+    }
+
+    @Test func resumeOverridesUntilTheReasonChanges() {
+        let habitat = FakeHabitat()
+        let controller = LizardController(habitat: habitat)
+        controller.start()
+        controller.setAutoPause(.fullScreen)
+        controller.start()                              // "Resume"
+        #expect(!controller.isAutoPaused)
+        controller.setAutoPause(.screenLocked)          // a new reason pauses again
+        #expect(controller.isAutoPaused)
+        #expect(habitat.calls == ["show", "pause", "resume", "pause"])
+    }
+
+    @Test func nothingHappensWhileStopped() {
+        let habitat = FakeHabitat()
+        let controller = LizardController(habitat: habitat)
+        controller.setAutoPause(.screenSaver)
+        #expect(habitat.calls.isEmpty)
+        controller.start()                              // starts, then holds still
+        #expect(habitat.calls == ["show", "pause"])
+        #expect(controller.isAutoPaused)
+    }
+}

@@ -40,28 +40,68 @@ final class LizardController {
     private(set) var state: LizardState = .stopped
 
     private let habitat: any HabitatPresenting
+    private var monitor: AutoPauseMonitor?
 
-    init(habitat: any HabitatPresenting = HabitatController()) {
+    /// Phase 5 step 3: why the system wants the lizard paused right now (nil = no reason).
+    private(set) var autoPauseReason: AutoPauseReason?
+    /// A reason the user chose to override by pressing Resume (until the reason changes).
+    private var overridden: AutoPauseReason?
+
+    /// - Parameter watchSystem: watch for lock, screen saver, display sleep, Low Power Mode and
+    ///   full-screen apps (the app; tests leave it off).
+    init(habitat: any HabitatPresenting = HabitatController(), watchSystem: Bool = false) {
         self.habitat = habitat
+        if watchSystem {
+            monitor = AutoPauseMonitor { [weak self] reason in self?.setAutoPause(reason) }
+        }
     }
 
-    var canStart: Bool { state != .running }
-    var canPause: Bool { state == .running }
+    /// Running, but held still by the system (Phase 5 step 3).
+    var isAutoPaused: Bool { state == .running && autoPauseReason != nil && overridden != autoPauseReason }
+
+    var canStart: Bool { state != .running || isAutoPaused }
+    var canPause: Bool { state == .running && !isAutoPaused }
     var canStop:  Bool { state != .stopped }
 
     /// "Resume" reads better than "Start" when the lizard is only paused.
-    var startTitle: String { state == .paused ? "Resume" : "Start" }
+    var startTitle: String { state == .paused || isAutoPaused ? "Resume" : "Start" }
 
-    /// Start the lizard, or resume it if paused.
+    /// What the control window and menu show.
+    var statusText: String {
+        if isAutoPaused, let reason = autoPauseReason { return "Paused automatically: \(reason.displayText)" }
+        return state.displayName
+    }
+    var statusSymbol: String { isAutoPaused ? "pause.circle" : state.symbolName }
+
+    /// Phase 5 step 3: the system's reason to pause changed.
+    func setAutoPause(_ reason: AutoPauseReason?) {
+        let wasHeld = isAutoPaused
+        autoPauseReason = reason
+        if overridden != reason { overridden = nil }
+        if state == .running, wasHeld != isAutoPaused { habitat.setPaused(isAutoPaused) }
+    }
+
+    /// Start the lizard, or resume it if paused (by you, or automatically: Resume overrides the
+    /// automatic pause until its reason changes).
     func start() {
         guard canStart else { return }
+        if isAutoPaused {
+            overridden = autoPauseReason
+            habitat.setPaused(false)
+            return
+        }
         if state == .paused {
+            overridden = autoPauseReason
             habitat.setPaused(false)
         } else {
             habitat.show()
+            if isAutoPausedAfterStart { habitat.setPaused(true) }
         }
         state = .running
     }
+
+    /// Starting while the system already wants it paused: it appears, then holds still.
+    private var isAutoPausedAfterStart: Bool { autoPauseReason != nil && overridden != autoPauseReason }
 
     /// Freeze the lizard where it is; it stays visible.
     func pause() {
