@@ -5,6 +5,7 @@
 //  Created by Jim Walejko on 11/14/26.
 //
 
+import Foundation
 import Testing
 @testable import MonitorLizard
 
@@ -118,5 +119,16 @@ struct AutoPauseTests {
         controller.start()                              // starts, then holds still
         #expect(habitat.calls == ["show", "pause"])
         #expect(controller.isAutoPaused)
+    }
+}
+
+/// Phase 5 step 4: Shortcuts actions.
+struct ShortcutsTests {
+
+    @Test func offersStartPauseAndStop() {
+        #expect(MonitorLizardShortcuts.appShortcuts.count == 3)
+        #expect(String(localized: StartLizardIntent.title) == "Start Monitor Lizard")
+        #expect(String(localized: PauseLizardIntent.title) == "Pause Monitor Lizard")
+        #expect(String(localized: StopLizardIntent.title) == "Stop Monitor Lizard")
     }
 }

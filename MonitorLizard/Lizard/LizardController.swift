@@ -39,6 +39,9 @@ final class LizardController {
 
     private(set) var state: LizardState = .stopped
 
+    /// Phase 5 step 4: the app's one controller, shared with the Shortcuts actions.
+    static let shared = LizardController(watchSystem: true)
+
     private let habitat: any HabitatPresenting
     private var monitor: AutoPauseMonitor?
 

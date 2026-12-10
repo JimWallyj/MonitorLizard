@@ -10,7 +10,7 @@ import SwiftUI
 @main
 struct MonitorLizardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var controller = LizardController(watchSystem: true)
+    @State private var controller = LizardController.shared
 
     var body: some Scene {
         // The control window (a single window, not a document-style group).
