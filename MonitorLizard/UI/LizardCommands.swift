@@ -15,6 +15,11 @@ struct LizardCommands: Commands {
         // The app has a single control window, so remove File > New Window.
         CommandGroup(replacing: .newItem) { }
 
+        // Phase 5 step 5: About box with the model credit.
+        CommandGroup(replacing: .appInfo) {
+            Button("About Monitor Lizard") { AboutBox.show() }
+        }
+
         CommandMenu("Lizard") {
             Button(controller.startTitle) { controller.start() }
                 .disabled(!controller.canStart)

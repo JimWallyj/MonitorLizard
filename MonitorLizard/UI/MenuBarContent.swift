@@ -31,6 +31,8 @@ struct MenuBarContent: View {
             NSApplication.shared.activate()
         }
 
+        Button("About Monitor Lizard") { AboutBox.show() }
+
         Divider()
 
         Button("Quit Monitor Lizard") {

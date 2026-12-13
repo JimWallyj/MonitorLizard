@@ -132,3 +132,12 @@ struct ShortcutsTests {
         #expect(String(localized: StopLizardIntent.title) == "Stop Monitor Lizard")
     }
 }
+
+/// Phase 5 step 5: About box.
+struct AboutBoxTests {
+
+    @Test func creditsTheModelAsAIGenerated() {
+        #expect(AboutBox.modelCredit.contains("AI-generated"))
+        #expect(AboutBox.modelCredit.contains("Blender"))
+    }
+}

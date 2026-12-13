@@ -4,8 +4,11 @@
 //
 //  The control window: Start / Pause / Stop and the lizard's settings.
 //  Phase 5 step 1: the developer test controls show only after ⌥⇧⌘L.
+//  Phase 5 step 5: grouped into Lizard, Behaviour and App; Launch at login; About.
 //
 
+import AppKit
+import Combine
 import SwiftUI
 
 struct ContentView: View {
@@ -16,6 +19,9 @@ struct ContentView: View {
     @AppStorage(LizardAnimator.sizeKey) private var size = 1.0
     /// While dragging the size slider: the lizard changes size when you let go.
     @State private var sizeDraft: Double?
+    /// Launch at login lives with macOS, so it's read from there rather than stored here.
+    @State private var launchAtLogin = LaunchAtLogin.isEnabled
+    @State private var loginNeedsApproval = LaunchAtLogin.needsApproval
     @AppStorage(LizardView.storageKey) private var viewRaw = "auto"
     @AppStorage(BehaviourBrain.fastKey) private var fastChoices = false
     @AppStorage(RestBehaviour.testKey) private var restTest = "normal"
@@ -33,7 +39,7 @@ struct ContentView: View {
     @AppStorage(LizardAnimator.preferSidesKey) private var preferSides = false
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 14) {
             Image(systemName: "lizard.fill")
                 .font(.system(size: 44))
                 .foregroundStyle(.green)
@@ -42,52 +48,99 @@ struct ContentView: View {
             Text("Monitor Lizard")
                 .font(.title2.bold())
 
-            Label(controller.statusText, systemImage: controller.statusSymbol)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Status: \(controller.statusText)")
+            // Lizard: status and Start / Pause / Stop.
+            GroupBox {
+                VStack(spacing: 12) {
+                    Label(controller.statusText, systemImage: controller.statusSymbol)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("Status: \(controller.statusText)")
 
-            HStack(spacing: 12) {
-                Button(controller.startTitle) { controller.start() }
-                    .disabled(!controller.canStart)
-                    .keyboardShortcut(.defaultAction)
+                    HStack(spacing: 12) {
+                        Button(controller.startTitle) { controller.start() }
+                            .disabled(!controller.canStart)
+                            .keyboardShortcut(.defaultAction)
 
-                Button("Pause") { controller.pause() }
-                    .disabled(!controller.canPause)
+                        Button("Pause") { controller.pause() }
+                            .disabled(!controller.canPause)
 
-                Button("Stop") { controller.stop() }
-                    .disabled(!controller.canStop)
+                        Button("Stop") { controller.stop() }
+                            .disabled(!controller.canStop)
+                    }
+                    .controlSize(.large)
+                }
+                .padding(6)
+            } label: {
+                Text("Lizard").font(.headline)
             }
-            .controlSize(.large)
 
-            Divider()
+            // Behaviour: energy, size, click to wake.
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Energy")
+                        Text("Calm").font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $energy, in: 0...1)
+                            .accessibilityLabel("Energy")
+                            .accessibilityValue(energy < 0.34 ? "Calm" : energy > 0.66 ? "Lively" : "Normal")
+                        Text("Lively").font(.caption).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text("Size")
+                        Slider(value: Binding(get: { sizeDraft ?? size }, set: { sizeDraft = $0 }),
+                               in: 0.5...1.5,
+                               onEditingChanged: { editing in
+                                   if !editing, let draft = sizeDraft {
+                                       size = draft
+                                       sizeDraft = nil
+                                   }
+                               })
+                        .accessibilityLabel("Size")
+                        .accessibilityValue("\(Int(((sizeDraft ?? size) * 100).rounded())) percent")
+                        Text("\(Int(((sizeDraft ?? size) * 100).rounded()))%")
+                            .monospacedDigit()
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                    Toggle("Click to wake", isOn: $clickToWake)
+                        .help("Click a resting or sleeping lizard to make it react.")
+                }
+                .padding(6)
+            } label: {
+                Text("Behaviour").font(.headline)
+            }
 
-            HStack {
-                Text("Energy")
-                Text("Calm").font(.caption).foregroundStyle(.secondary)
-                Slider(value: $energy, in: 0...1)
-                    .accessibilityLabel("Energy")
-                    .accessibilityValue(energy < 0.34 ? "Calm" : energy > 0.66 ? "Lively" : "Normal")
-                Text("Lively").font(.caption).foregroundStyle(.secondary)
+            // App: Dock and login.
+            GroupBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("Show in Dock", isOn: $showInDock)
+                        .help("Off: the lizard lives in the menu bar only. On: also in the Dock and ⌘-Tab.")
+                    Toggle("Launch at login", isOn: Binding(
+                        get: { launchAtLogin },
+                        set: { on in
+                            LaunchAtLogin.set(on)
+                            refreshLoginState()
+                        }))
+                        .help("Start Monitor Lizard when you log in to your Mac.")
+                    if loginNeedsApproval {
+                        HStack(spacing: 4) {
+                            Text("Allow it in Login Items.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Button("Open Settings…") { LaunchAtLogin.openSettings() }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            } label: {
+                Text("App").font(.headline)
             }
-            HStack {
-                Text("Size")
-                Slider(value: Binding(get: { sizeDraft ?? size }, set: { sizeDraft = $0 }),
-                       in: 0.5...1.5,
-                       onEditingChanged: { editing in
-                           if !editing, let draft = sizeDraft {
-                               size = draft
-                               sizeDraft = nil
-                           }
-                       })
-                .accessibilityLabel("Size")
-                .accessibilityValue("\(Int(((sizeDraft ?? size) * 100).rounded())) percent")
-                Text("\(Int(((sizeDraft ?? size) * 100).rounded()))%")
-                    .monospacedDigit()
-                    .frame(width: 44, alignment: .trailing)
-            }
-            Toggle("Click to wake", isOn: $clickToWake)
-            Toggle("Show in Dock", isOn: $showInDock)
-                .help("Off: the lizard lives in the menu bar only. On: also in the Dock and ⌘-Tab.")
+
+            Button("About Monitor Lizard") { AboutBox.show() }
+                .buttonStyle(.link)
+                .font(.caption)
 
             // Phase 5 step 1: developer test controls, shown with ⌥⇧⌘L.
             if testControls {
@@ -161,7 +214,11 @@ struct ContentView: View {
             }
         }
         .padding(24)
-        .frame(width: 340)
+        .frame(width: 360)
+        .onAppear { refreshLoginState() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshLoginState()
+        }
         .background {
             // Phase 5 step 1 round 2: ⌥⇧⌘L also as a keyboard shortcut on an invisible button, in case
             // the app-wide key monitor doesn't see the keys (the window just needs to be in front).
@@ -174,6 +231,11 @@ struct ContentView: View {
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
         }
+    }
+
+    private func refreshLoginState() {
+        launchAtLogin = LaunchAtLogin.isEnabled
+        loginNeedsApproval = LaunchAtLogin.needsApproval
     }
 }
 
