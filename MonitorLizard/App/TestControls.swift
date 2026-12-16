@@ -29,6 +29,7 @@ nonisolated enum TestControls {
         d.set("auto", forKey: LizardView.storageKey)
         d.set(false, forKey: LizardView.forceLookKey)
         d.set(false, forKey: WindowScanner.followEdgesKey)
+        d.set(false, forKey: Displays.preferCrossKey)
         d.set(PerformancePreset.lowFPS.rawValue, forKey: PerformancePreset.storageKey)
         d.set(LightingPreset.softSky.rawValue, forKey: LightingPreset.storageKey)
         d.set(ShadowPreset.darker.rawValue, forKey: ShadowPreset.storageKey)

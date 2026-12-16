@@ -77,17 +77,21 @@ final class AutoPauseMonitor {
     /// A normal app window covering the whole main screen (menu bar area included) = full screen.
     /// (A zoomed window stops below the menu bar, so it doesn't count.)
     private func checkFullScreen() {
-        guard let screen = NSScreen.screens.first,
+        // Phase 6 step 4: each display has its own Spaces, so only a full-screen app on the lizard's
+        // display counts.
+        guard let screen = Displays.currentScreen,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] else { fullScreen = false; return }
         let size = screen.frame.size
+        let origin = Displays.layout.quartzOrigin(of: Displays.id(of: screen))
         let own = ProcessInfo.processInfo.processIdentifier
         fullScreen = list.contains { info in
             guard (info[kCGWindowLayer as String] as? Int) == 0,
                   (info[kCGWindowOwnerPID as String] as? Int32) != own,
                   let b = info[kCGWindowBounds as String] as? [String: CGFloat],
-                  let w = b["Width"], let h = b["Height"] else { return false }
+                  let w = b["Width"], let h = b["Height"], let x = b["X"], let y = b["Y"] else { return false }
             return w >= size.width - 1 && h >= size.height - 1
+                && abs(x - origin.x) < 2 && abs(y - origin.y) < 2
         }
     }
 

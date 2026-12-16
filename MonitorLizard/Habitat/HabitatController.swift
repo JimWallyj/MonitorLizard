@@ -2,8 +2,8 @@
 //  HabitatController.swift
 //  MonitorLizard
 //
-//  Opens, pauses and closes the habitat window. Phase 1 uses the main
-//  display only; Phase 3 adds one habitat per connected display.
+//  Opens, pauses and closes the habitat window. It covers the display the lizard is on
+//  (Phase 6 step 4: it moves with the lizard when it crosses to another display).
 //
 
 import AppKit
@@ -28,6 +28,7 @@ final class HabitatController: HabitatPresenting {
             content.autoresizingMask = [.width, .height]
             let window = HabitatWindow.make(for: screen, content: content)
             self.window = window
+            Displays.currentID = Displays.id(of: screen)     // Phase 6 step 4: starts on the main display
 
             let animator = LizardAnimator(container: content, kind: currentRendererKind)
             self.animator = animator
@@ -52,6 +53,7 @@ final class HabitatController: HabitatPresenting {
         window?.orderOut(nil)
         window?.close()
         window = nil
+        Displays.currentID = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
     }
@@ -101,12 +103,14 @@ final class HabitatController: HabitatPresenting {
                 self.animator?.setTestOptions(view: self.currentView, forceLook: self.currentForceLook,
                                               followEdges: self.currentFollowEdges)
                 self.animator?.setPreset(self.currentPreset)
+                self.animator?.displaysChanged()             // Phase 6 step 4: the Displays setting
             }
         })
     }
 
+    /// Phase 6 step 4: displays added, removed, rearranged or resized. The animator keeps the
+    /// habitat on the lizard's display, or brings the lizard back to the main one.
     private func fitToScreen() {
-        guard let window, let screen = primaryScreen else { return }
-        window.setFrame(screen.frame, display: true)
+        animator?.displaysChanged()
     }
 }

@@ -5,6 +5,7 @@
 //  Created by Jim Walejko on 11/14/26.
 //
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import MonitorLizard
@@ -139,5 +140,35 @@ struct AboutBoxTests {
     @Test func creditsTheModelAsAIGenerated() {
         #expect(AboutBox.modelCredit.contains("AI-generated"))
         #expect(AboutBox.modelCredit.contains("Blender"))
+    }
+}
+
+/// Phase 6 step 4: multiple displays. The developer's layout: MacBook (menu bar) on the left,
+/// a bigger monitor to its right, sitting higher.
+struct DisplayLayoutTests {
+    let macBook = DisplayLayout.Display(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982))
+    let monitor = DisplayLayout.Display(id: 2, frame: CGRect(x: 1512, y: 300, width: 2560, height: 1440))
+
+    @Test func findsTheSharedStretchOfEdge() {
+        let layout = DisplayLayout(displays: [macBook, monitor])
+        #expect(layout.crossings(from: 1) == [.init(edge: .right, range: 0...682, to: 2)])
+        #expect(layout.crossings(from: 2) == [.init(edge: .left, range: 758...1440, to: 1)])
+        #expect(layout.sharedEdges(of: 1) == [.right])
+    }
+
+    @Test func carriesASpotAcross() {
+        let layout = DisplayLayout(displays: [macBook, monitor])
+        let off = layout.offset(from: 1, to: 2)
+        // 100 pt down the MacBook's right edge is 858 pt down the monitor's left edge.
+        #expect(CGPoint(x: 1512 + off.x, y: 100 + off.y) == CGPoint(x: 0, y: 858))
+        #expect(layout.quartzOrigin(of: 2) == CGPoint(x: 1512, y: -758))
+    }
+
+    @Test func noCrossingWithoutATouchingEdge() {
+        let apart = DisplayLayout.Display(id: 3, frame: CGRect(x: 1600, y: 0, width: 1920, height: 1080))
+        let corner = DisplayLayout.Display(id: 4, frame: CGRect(x: 1512, y: 982, width: 1920, height: 1080))
+        #expect(DisplayLayout(displays: [macBook, apart]).crossings(from: 1).isEmpty)
+        #expect(DisplayLayout(displays: [macBook, corner]).crossings(from: 1).isEmpty)   // only a corner touches
+        #expect(DisplayLayout(displays: [macBook]).crossings(from: 1).isEmpty)
     }
 }

@@ -15,6 +15,7 @@ final class LizardAnimator: NSObject {
 
     nonisolated static let walkingFrameRate: Float = 24
     nonisolated static let restingFrameRate: Float = 10
+    nonisolated static let sleepingFrameRate: Float = 5
 
     /// Frame rate to ask for, given what the lizard is doing.
     nonisolated static func preferredFrameRate(isWalking: Bool) -> Float {
@@ -59,6 +60,7 @@ final class LizardAnimator: NSObject {
         case offEdge(next: LizardView, edge: ScreenEdge)        // walking off the screen
         case onEdge                                             // walking back on
         case falling(progress: Double)                          // step 5: dropped off a surface
+        case crossing(edge: DisplayLayout.Edge, to: UInt32)     // Phase 6 step 4: to another display
     }
     private enum ScreenEdge { case left, right, top, bottom }
     private var move = Move.none
@@ -126,6 +128,7 @@ final class LizardAnimator: NSObject {
     private var ticksSinceReport = 0
     private var drawsSinceReport = 0
     private var lastReportTime: CFTimeInterval?
+    private var lastReportCPU: Double?
 
     var isPaused = false {
         didSet {
@@ -249,7 +252,16 @@ final class LizardAnimator: NSObject {
                 / Energy.calmness(Energy.current)
             let before = brain.wanted
             if brain.update(current: viewMode, isMoving: moving, canLeave: !rest.holdsStill, deltaTime: deltaTime) {
-                TestControls.log("Monitor Lizard: decided to go to \(placeName(brain.wanted))")
+                // Phase 6 step 4: now and then, leaving the wallpaper means going to another display.
+                let chance = UserDefaults.standard.bool(forKey: Displays.preferCrossKey) ? 1 : Displays.crossChance
+                if viewMode == .top, brain.wanted != .top, !simCrossings().isEmpty,
+                   Double.random(in: 0..<1) < chance {
+                    brain.stayHere()
+                    crossRequested = true
+                    TestControls.log("Monitor Lizard: decided to go to another display")
+                } else {
+                    TestControls.log("Monitor Lizard: decided to go to \(placeName(brain.wanted))")
+                }
             } else if brain.wanted != before {
                 TestControls.log("Monitor Lizard: change of plan: staying on \(placeName(brain.wanted)) instead of going to \(placeName(before))")
             }
@@ -474,7 +486,9 @@ final class LizardAnimator: NSObject {
         // Full rate while walking or while the tongue is flicking (it's quick).
         // Full rate while walking, flicking the tongue, or riding a window that's being moved.
         let busy = sim.isWalking || tongue.isActive || now - lastWindowMove < 0.5
-        setFrameRate(busy ? preset.walkingFrameRate : Self.restingFrameRate)
+        // Phase 6 step 1: asleep, only the slow breath moves (drawn every 0.3 s), so tick at 5 a second
+        // instead of 10.
+        setFrameRate(busy ? preset.walkingFrameRate : rest.isAsleep ? Self.sleepingFrameRate : Self.restingFrameRate)
     }
 
     private func place(_ sim: WanderSimulation, force: Bool = false) {
@@ -769,6 +783,10 @@ final class LizardAnimator: NSObject {
         let offScreenBounds = bounds.insetBy(dx: -320, dy: -320)
         switch move {
         case .none:
+            if crossRequested, viewMode == .top, now >= quietUntil {
+                crossRequested = false
+                if startCrossing(&sim, bounds: bounds) { return offScreenBounds }
+            }
             guard requestedView != viewMode, now >= quietUntil else { return bounds }
             switch viewMode {
             case .side:                                   // first roll back onto the wallpaper
@@ -855,6 +873,41 @@ final class LizardAnimator: NSObject {
             if !sim.isFollowingRoute { move = .none }
             return offScreenBounds
 
+        case .crossing(let edge, let to):
+            // Phase 6 step 4: walk until the middle of the body is past the shared edge, then move the
+            // habitat to the other display and carry on there. Each display shows only its own part,
+            // so the lizard seems to walk through the gap between them.
+            let c = sim.spine[sim.spine.count / 2]
+            let past: Bool
+            switch edge {
+            case .left:   past = c.x < bounds.minX
+            case .right:  past = c.x > bounds.maxX
+            case .top:    past = c.y < bounds.minY
+            case .bottom: past = c.y > bounds.maxY
+            }
+            guard past else {
+                if !sim.isFollowingRoute { move = .none }          // route lost: give up
+                return offScreenBounds
+            }
+            guard switchDisplay(to: to, &sim) else {
+                move = .onEdge                                      // the display went away: walk back
+                sim.follow([CGPoint(x: bounds.midX, y: bounds.midY)])
+                return offScreenBounds
+            }
+            let nb = simBounds
+            let h = sim.head
+            let inside: CGPoint
+            switch edge {                                           // in through the matching edge
+            case .right:  inside = CGPoint(x: nb.minX + 220, y: h.y)
+            case .left:   inside = CGPoint(x: nb.maxX - 220, y: h.y)
+            case .bottom: inside = CGPoint(x: h.x, y: nb.minY + 220)
+            case .top:    inside = CGPoint(x: h.x, y: nb.maxY - 220)
+            }
+            sim.follow([inside])
+            quietUntil = CACurrentMediaTime() + 8                   // looks around its new display first
+            move = .onEdge
+            return nb.insetBy(dx: -320, dy: -320)
+
         case .falling(let progress):
             let duration = 0.6
             let next = min(progress + deltaTime / duration, 1)
@@ -894,6 +947,7 @@ final class LizardAnimator: NSObject {
 
     private func offScreenBoundsIfNeeded(_ bounds: CGRect, _ wide: CGRect) -> CGRect {
         if case .offEdge = move { return wide }
+        if case .crossing = move { return wide }
         return bounds
     }
 
@@ -937,7 +991,10 @@ final class LizardAnimator: NSObject {
         let h = sim.head
         let distances: [(ScreenEdge, CGFloat)] = [(.left, h.x - bounds.minX), (.right, bounds.maxX - h.x),
                                                   (.top, h.y - bounds.minY - 30), (.bottom, bounds.maxY - h.y)]
-        let edge = distances.min { $0.1 < $1.1 }!.0
+        // Phase 6 step 4: never round an edge shared with another display (it would look like crossing).
+        let shared = sharedScreenEdges()
+        let edge = (distances.filter { !shared.contains($0.0) }.min { $0.1 < $1.1 }
+                    ?? distances.min { $0.1 < $1.1 }!).0
         let exit: CGPoint
         switch edge {
         case .left:   exit = CGPoint(x: bounds.minX - 220, y: h.y)
@@ -973,6 +1030,11 @@ final class LizardAnimator: NSObject {
     private func followLedgeWindow(_ sim: inout WanderSimulation, now: CFTimeInterval) {
         guard let ledge = currentLedge, let id = ledge.windowID, let old = currentLedgeWindowOrigin,
               let frame = simWindowFrame( id) else { return }
+        // Phase 6 step 4: its window was moved onto another display: it's gone from this one.
+        if !simBounds.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+            if !moving { startFall(&sim) }
+            return
+        }
         if let size = currentLedgeWindowSize {
             if frame.width < size.width * 0.75 || frame.height < size.height * 0.75 {
                 // Step 5b: shrinking fast (minimising to the Dock, or closing): don't ride along, drop.
@@ -1189,12 +1251,144 @@ final class LizardAnimator: NSObject {
         CGRect(x: r.minX / sizeScale, y: r.minY / sizeScale, width: r.width / sizeScale, height: r.height / sizeScale)
     }
 
+    /// Windows on the lizard's display (Phase 6 step 4: window lists use the whole desktop's
+    /// coordinates; a window belongs to the display that holds its middle).
     private func simWindows() -> [ScreenWindow] {
-        WindowScanner.normalWindows().map { ScreenWindow(id: $0.id, frame: simRect($0.frame)) }
+        let b = container.bounds
+        return WindowScanner.normalWindows().compactMap { w in
+            let f = w.frame.offsetBy(dx: -displayOrigin.x, dy: -displayOrigin.y)
+            guard b.contains(CGPoint(x: f.midX, y: f.midY)) else { return nil }
+            return ScreenWindow(id: w.id, frame: simRect(f))
+        }
     }
 
     private func simWindowFrame(_ id: Int) -> CGRect? {
-        WindowScanner.frame(ofWindow: id).map(simRect)
+        WindowScanner.frame(ofWindow: id).map { simRect($0.offsetBy(dx: -displayOrigin.x, dy: -displayOrigin.y)) }
+    }
+
+    // MARK: - Multiple displays (Phase 6 step 4)
+
+    /// The lizard has decided to go to another display (acted on once it's free, on the wallpaper).
+    private var crossRequested = false
+    /// The lizard's display's top-left in window-list coordinates.
+    private var displayOrigin: CGPoint = .zero
+
+    private var displayID: UInt32 {
+        if let id = Displays.currentID { return id }
+        return container.window?.screen.map(Displays.id(of:)) ?? Displays.layout.primary?.id ?? 0
+    }
+
+    /// Ways onto other displays, in lizard units (none if the setting is "Main display only").
+    private func simCrossings() -> [DisplayLayout.Crossing] {
+        guard Displays.allowsAll else { return [] }
+        return Displays.layout.crossings(from: displayID).map {
+            .init(edge: $0.edge, range: ($0.range.lowerBound / sizeScale)...($0.range.upperBound / sizeScale), to: $0.to)
+        }
+    }
+
+    private func sharedScreenEdges() -> Set<ScreenEdge> {
+        Set(Displays.layout.sharedEdges(of: displayID).map { edge -> ScreenEdge in
+            switch edge {
+            case .left: .left
+            case .right: .right
+            case .top: .top
+            case .bottom: .bottom
+            }
+        })
+    }
+
+    /// Top view: walk to a point on a shared edge (well inside the shared stretch) and through it.
+    private func startCrossing(_ sim: inout WanderSimulation, bounds: CGRect) -> Bool {
+        guard let cross = simCrossings().randomElement() else { return false }
+        let h = sim.head
+        let inset = min(100, (cross.range.upperBound - cross.range.lowerBound) / 2)
+        let lo = cross.range.lowerBound + inset, hi = cross.range.upperBound - inset
+        let along: CGFloat
+        switch cross.edge {
+        case .left, .right: along = min(max(h.y, lo), hi)
+        case .top, .bottom: along = min(max(h.x, lo), hi)
+        }
+        let approach: CGPoint, exit: CGPoint
+        switch cross.edge {
+        case .left:   approach = CGPoint(x: bounds.minX + 150, y: along); exit = CGPoint(x: bounds.minX - 220, y: along)
+        case .right:  approach = CGPoint(x: bounds.maxX - 150, y: along); exit = CGPoint(x: bounds.maxX + 220, y: along)
+        case .top:    approach = CGPoint(x: along, y: bounds.minY + 150); exit = CGPoint(x: along, y: bounds.minY - 220)
+        case .bottom: approach = CGPoint(x: along, y: bounds.maxY - 150); exit = CGPoint(x: along, y: bounds.maxY + 220)
+        }
+        sim.follow([approach, exit])
+        move = .crossing(edge: cross.edge, to: cross.to)
+        TestControls.log("Monitor Lizard: heading for the \(cross.edge) edge to cross to display \(cross.to)")
+        return true
+    }
+
+    /// Moves the habitat to display `id`, keeping the lizard where it is on the desktop.
+    private func switchDisplay(to id: UInt32, _ sim: inout WanderSimulation) -> Bool {
+        guard let screen = Displays.screen(id), let window = container.window else { return false }
+        let off = Displays.layout.offset(from: displayID, to: id)
+        window.setFrame(screen.frame, display: false)
+        Displays.currentID = id
+        refreshDisplayOrigin()
+        sim.shift(by: off.x / sizeScale, dy: off.y / sizeScale)
+        gait?.shift(by: off.x / sizeScale, dy: off.y / sizeScale)
+        forgetSurroundings()
+        sim.obstacles = []
+        TestControls.log("Monitor Lizard: crossed to display \(id)")
+        return true
+    }
+
+    private func refreshDisplayOrigin() {
+        displayOrigin = Displays.layout.quartzOrigin(of: displayID)
+    }
+
+    /// Windows, surfaces and corners belong to the old display.
+    private func forgetSurroundings() {
+        windows = []
+        followedWindow = nil
+        currentLedge = nil
+        currentLedgeWindowOrigin = nil
+        currentLedgeWindowSize = nil
+        currentLedgeLastFrame = nil
+        corners = []
+        lastWindowScan = 0
+        lastLedgeScan = 0
+    }
+
+    /// Displays were added, removed or rearranged, or the Displays setting changed. If the lizard's
+    /// display is gone (or no longer allowed), it walks back in on the main display.
+    func displaysChanged() {
+        guard let window = container.window else { return }
+        let layout = Displays.layout
+        let here = Displays.currentID ?? layout.primary?.id
+        let allowed = Displays.allowsAll || here == layout.primary?.id
+        if let here, allowed, let screen = Displays.screen(here) {
+            if window.frame != screen.frame { window.setFrame(screen.frame, display: true) }
+            refreshDisplayOrigin()
+            return
+        }
+        guard let main = NSScreen.screens.first else { return }
+        window.setFrame(main.frame, display: true)
+        Displays.currentID = Displays.id(of: main)
+        refreshDisplayOrigin()
+        crossRequested = false
+        guard let old = simulation else { return }
+        let bounds = simBounds
+        // In through the edge nearest where the other display was (or the left edge).
+        let edge = sharedScreenEdges().first ?? .left
+        rest.cancel()
+        restHeld = false
+        noticeHeld = false
+        pendingHurry = nil
+        viewMode = .top
+        requestedView = .top
+        sideBlend = 1
+        fallDrop = 0
+        fallAway = .zero
+        simAngle = 0
+        forgetSurroundings()
+        simulation = comingBackIn(through: edge, near: CGPoint(x: bounds.midX, y: bounds.midY), from: old, bounds: bounds)
+        gait = nil
+        move = .onEdge
+        TestControls.log("Monitor Lizard: its display went away; walking back in on the main display")
     }
 
     /// Picks up a new size from the setting. The lizard keeps its place on screen: its coordinates
@@ -1242,15 +1436,37 @@ final class LizardAnimator: NSObject {
         let elapsed = now - lastReportTime
         guard elapsed >= 5 else { return }
         let walking = simulation?.isWalking ?? true
-        TestControls.log(String(format: "Monitor Lizard: %.1f ticks/s, %.1f frames drawn/s (asked for %.0f, %@)",
+        // Phase 6 step 1: the whole app's CPU use over the report period (all threads, as a share
+        // of one core, like Activity Monitor's % CPU), and what the lizard was doing.
+        let cpuNow = Self.processCPUSeconds()
+        let cpuPercent = lastReportCPU.map { (cpuNow - $0) / elapsed * 100 } ?? 0
+        lastReportCPU = cpuNow
+        let doing: String = {
+            if walking { return "walking, \(viewMode)" }
+            switch rest.activity {
+            case .none: return "resting, \(viewMode)"
+            case .sleep: return "asleep, \(viewMode)"
+            default: return "\(rest.activity), \(viewMode)"
+            }
+        }()
+        TestControls.log(String(format: "Monitor Lizard: CPU %.1f%% | %.1f ticks/s, %.1f frames drawn/s (asked for %.0f) | %@",
+                     cpuPercent,
                      Double(ticksSinceReport) / elapsed,
                      Double(drawsSinceReport) / elapsed,
                      currentRate,
-                     walking ? "walking" : "resting"))
+                     doing))
         TestControls.log(FrameTimings.report(over: elapsed))
         ticksSinceReport = 0
         drawsSinceReport = 0
         self.lastReportTime = now
+    }
+
+    /// CPU time (user + system, all threads) used by the app so far, in seconds.
+    private static func processCPUSeconds() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        func seconds(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1_000_000 }
+        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
     }
 
     private func setFrameRate(_ rate: Float) {

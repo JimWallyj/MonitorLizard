@@ -84,6 +84,10 @@ nonisolated struct BehaviourBrain {
         return wanted != current
     }
 
+    /// Phase 6 step 4: forget the plan just made and stay (the lizard is going to another display
+    /// instead, which is still the wallpaper).
+    mutating func stayHere() { wanted = here }
+
     /// Seconds left before choosing again (for the console).
     var secondsUntilNextChoice: Double { max(stayFor - timeHere, 0) / max(config.speedUp, 0.001) }
 

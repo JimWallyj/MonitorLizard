@@ -26,6 +26,8 @@ struct ContentView: View {
     @AppStorage(BehaviourBrain.fastKey) private var fastChoices = false
     @AppStorage(RestBehaviour.testKey) private var restTest = "normal"
     @AppStorage(LizardAnimator.clickToWakeKey) private var clickToWake = true
+    @AppStorage(Displays.modeKey) private var displaysMode = "all"
+    @AppStorage(Displays.preferCrossKey) private var preferCross = false
     @AppStorage(Energy.storageKey) private var energy = 0.5
     @AppStorage(LizardView.forceLookKey) private var forceLook = false
     @AppStorage(WindowScanner.followEdgesKey) private var followEdges = false
@@ -103,6 +105,12 @@ struct ContentView: View {
                     }
                     Toggle("Click to wake", isOn: $clickToWake)
                         .help("Click a resting or sleeping lizard to make it react.")
+                    Picker("Displays", selection: $displaysMode) {
+                        Text("All displays").tag("all")
+                        Text("Main display only").tag("main")
+                    }
+                    .pickerStyle(.menu)
+                    .help("With more than one display, the lizard sometimes walks across to another one.")
                 }
                 .padding(6)
             } label: {
@@ -164,6 +172,8 @@ struct ContentView: View {
                 .pickerStyle(.menu)
 
                 Toggle("Fast choices (test)", isOn: $fastChoices)
+                    .disabled(viewRaw != "auto")
+                Toggle("Always cross displays (test)", isOn: $preferCross)
                     .disabled(viewRaw != "auto")
                 Picker("Rests (test)", selection: $restTest) {
                     Text("Normal").tag("normal")
