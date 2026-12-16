@@ -16,6 +16,12 @@ final class LizardAnimator: NSObject {
     nonisolated static let walkingFrameRate: Float = 24
     nonisolated static let restingFrameRate: Float = 10
     nonisolated static let sleepingFrameRate: Float = 5
+    /// Phase 6 step 1: quick movements (tongue flick, a window being dragged, falling, a startle and
+    /// hurrying off) keep 20 fps even though the walk is drawn at 10.
+    nonisolated static let quickFrameRate: Float = 20
+    /// Phase 6 step 1 round 2: the tongue is out about a third of the walking time, so at 20 fps it
+    /// undid much of the saving. 15 fps keeps it smooth for half the extra cost.
+    nonisolated static let tongueFrameRate: Float = 15
 
     /// Frame rate to ask for, given what the lizard is doing.
     nonisolated static func preferredFrameRate(isWalking: Bool) -> Float {
@@ -340,8 +346,12 @@ final class LizardAnimator: NSObject {
             TestControls.log("Monitor Lizard: Reduce Motion off: waking up")
         }
         // Phase 4 step 6 round 2: stop now and then along the way, not only on reaching a target.
-        if sim.isWalking, !moving, !sim.isFollowingRoute, !restHeld, !noticeHeld, pendingHurry == nil,
-           now >= hurryUntil {
+        // Phase 6 step 1: also on the (often long) walk to a ledge or window side: a plain pause there,
+        // then it carries on (a bask or look-around waits until it has arrived).
+        var walkingToLedge = false
+        if case .toLedge = move { walkingToLedge = true }
+        if sim.isWalking, !moving || walkingToLedge, !sim.isFollowingRoute || walkingToLedge,
+           !restHeld, !noticeHeld, pendingHurry == nil, now >= hurryUntil {
             walkedFor += deltaTime
             let alongSurface = viewMode != .side || abs(cos(sim.heading)) > 0.85
             if walkedFor >= nextStopAfter, alongSurface {
@@ -485,10 +495,16 @@ final class LizardAnimator: NSObject {
         updateClickable(sim)
         // Full rate while walking or while the tongue is flicking (it's quick).
         // Full rate while walking, flicking the tongue, or riding a window that's being moved.
-        let busy = sim.isWalking || tongue.isActive || now - lastWindowMove < 0.5
+        var falling = false
+        if case .falling = move { falling = true }
+        let quick = now - lastWindowMove < 0.5 || falling || now < hurryUntil || rest.activity == .startle
+        let busy = sim.isWalking || quick || tongue.isActive
         // Phase 6 step 1: asleep, only the slow breath moves (drawn every 0.3 s), so tick at 5 a second
         // instead of 10.
-        setFrameRate(busy ? preset.walkingFrameRate : rest.isAsleep ? Self.sleepingFrameRate : Self.restingFrameRate)
+        setFrameRate(quick ? max(preset.walkingFrameRate, Self.quickFrameRate)
+                     : tongue.isActive ? max(preset.walkingFrameRate, Self.tongueFrameRate)
+                     : busy ? preset.walkingFrameRate
+                     : rest.isAsleep ? Self.sleepingFrameRate : Self.restingFrameRate)
     }
 
     private func place(_ sim: WanderSimulation, force: Bool = false) {

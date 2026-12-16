@@ -41,6 +41,9 @@ struct ContentView: View {
     @AppStorage(LizardAnimator.preferSidesKey) private var preferSides = false
 
     var body: some View {
+        // Phase 6: scrolls, so the window can be made shorter than everything in it (the test controls
+        // make it taller than a laptop screen).
+        ScrollView {
         VStack(spacing: 14) {
             Image(systemName: "lizard.fill")
                 .font(.system(size: 44))
@@ -224,7 +227,8 @@ struct ContentView: View {
             }
         }
         .padding(24)
-        .frame(width: 360)
+        }
+        .frame(minWidth: 360, maxWidth: 360, minHeight: 320, idealHeight: 760, maxHeight: .infinity)
         .onAppear { refreshLoginState() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshLoginState()

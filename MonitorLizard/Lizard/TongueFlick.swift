@@ -21,7 +21,7 @@ nonisolated struct TongueFlick {
         var gapBetweenFlicks = 0.2         // within a burst
         var flicksPerBurst = 1...3
         var restingInterval = 3.0...8.0    // seconds between bursts while resting (Phase 4: was 1.2…3.5)
-        var walkingInterval = 2.5...6.0    // and while walking
+        var walkingInterval = 4.0...8.0    // and while walking (Phase 6 step 1: was 2.5…6; each burst costs frames)
         var reachRange: ClosedRange<CGFloat> = 0.55...1.0   // fraction of full length
         var sideBend: ClosedRange<CGFloat> = -0.7...0.7     // radians along the whole tongue
         var upBend: ClosedRange<CGFloat> = -0.8 ... -0.15   // round 5: curves down, toward the ground

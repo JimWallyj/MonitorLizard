@@ -26,7 +26,7 @@ nonisolated struct RestBehaviour {
     struct Config {
         /// Chance that a stop becomes a bask / a look around, by view. Not on the glass
         /// (developer, 2026-12-01: a head lift hardly shows in belly view).
-        var baskChance: [LizardView: Double] = [.side: 0.30, .top: 0.15]   // round 3: side was 0.35
+        var baskChance: [LizardView: Double] = [.side: 0.30, .top: 0.25]   // round 3: side was 0.35; Phase 6: top was 0.15
         var lookChance: [LizardView: Double] = [.side: 0.25, .top: 0.25]   // (side 0.35, top 0.3)
         var baskTime: ClosedRange<Double> = 25...60          // seconds
         var lookTime: ClosedRange<Double> = 5...9

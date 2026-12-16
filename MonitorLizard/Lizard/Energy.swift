@@ -27,9 +27,11 @@ nonisolated enum Energy {
     /// Round 2: seconds of walking between stops along the way. Stops at targets alone were too
     /// rare: at the slow prowl, reaching a target can take a minute or more. Round 3 (developer):
     /// 45–90 s in the middle; calm about 32–64 s, lively about 64–127 s.
+    /// Phase 6 step 1 (developer, 2026-12-15): more resting (it walked 92% of the time): 25–50 s in
+    /// the middle; calm about 18–35 s, lively about 35–71 s.
     static func walkBetweenStops(_ energy: Double) -> ClosedRange<Double> {
         let k = calmness(energy).squareRoot()
-        return (45 / k)...(90 / k)
+        return (25 / k)...(50 / k)
     }
 
     /// Stop-and-rest settings for the walk.

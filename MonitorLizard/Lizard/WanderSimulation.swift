@@ -50,7 +50,7 @@ nonisolated struct WanderSimulation {
         var strideLength: CGFloat = 36           // distance for one full leg cycle
         var swayAmount: CGFloat = 0.35           // radians of side-to-side sashay
         var pauseChance: Double = 0.35           // chance of stopping on reaching a target
-        var pauseRange: ClosedRange<Double> = 0.8...3.0   // seconds
+        var pauseRange: ClosedRange<Double> = 2.0...6.0   // seconds (Phase 6 step 1: was 0.8…3)
         var maxTimeStep: Double = 0.1            // longer gaps (e.g. after Pause) are clamped
         var waypointArrival: CGFloat = 10        // "close enough" to a waypoint on a planned route
         var routeTurnRate: CGFloat = 3.0         // sharper turns on a route, to round window corners

@@ -18,7 +18,7 @@ struct MonitorLizardApp: App {
             ContentView()
                 .environment(controller)
         }
-        .windowResizability(.contentSize)
+        .windowResizability(.contentMinSize)   // height can be dragged shorter; it scrolls
         .commands {
             LizardCommands(controller: controller)
         }

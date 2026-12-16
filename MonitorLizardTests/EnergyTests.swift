@@ -49,7 +49,7 @@ struct EnergyTests {
     }
 
     @Test func calmStopsMoreOftenThanLively() {
-        #expect(Energy.walkBetweenStops(0.5) == 45...90)
+        #expect(Energy.walkBetweenStops(0.5) == 25...50)
         #expect(Energy.walkBetweenStops(0).lowerBound < Energy.walkBetweenStops(1).lowerBound)
     }
 }
