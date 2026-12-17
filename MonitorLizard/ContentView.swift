@@ -45,9 +45,11 @@ struct ContentView: View {
         // make it taller than a laptop screen).
         ScrollView {
         VStack(spacing: 14) {
-            Image(systemName: "lizard.fill")
-                .font(.system(size: 44))
-                .foregroundStyle(.green)
+            // Phase 6 step 2: the app icon (AppIcon.icon), as macOS draws it.
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 80, height: 80)
                 .accessibilityHidden(true)
 
             Text("Monitor Lizard")

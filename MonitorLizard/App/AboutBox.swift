@@ -26,19 +26,11 @@ enum AboutBox {
             string: modelCredit,
             attributes: [.font: small, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph]))
 
-        var options: [NSApplication.AboutPanelOptionKey: Any] = [.credits: credits]
-        if let icon = placeholderIcon() { options[.applicationIcon] = icon }
+        // Phase 6 step 2: the real app icon (AppIcon.icon) is used automatically.
+        let options: [NSApplication.AboutPanelOptionKey: Any] = [.credits: credits, .applicationName: "Monitor Lizard"]
 
         // A menu-bar-only app isn't active, so bring the panel to the front.
         NSApplication.shared.activate()
         NSApplication.shared.orderFrontStandardAboutPanel(options: options)
-    }
-
-    /// Placeholder icon until the real app icon (Phase 6): the lizard symbol in green.
-    private static func placeholderIcon() -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: 64, weight: .regular)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.systemGreen]))
-        return NSImage(systemSymbolName: "lizard.fill", accessibilityDescription: "Monitor Lizard")?
-            .withSymbolConfiguration(config)
     }
 }
