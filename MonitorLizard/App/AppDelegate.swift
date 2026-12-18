@@ -17,8 +17,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var defaultsObserver: (any NSObjectProtocol)?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // Hidden test controls = every test setting at its default.
-        if !TestControls.isVisible { TestControls.resetToDefaults() }
+        // Phase 6 step 3 (release): the test controls always start hidden, with every test
+        // setting at its default. ⌥⇧⌘L still shows them.
+        UserDefaults.standard.set(false, forKey: TestControls.visibleKey)
+        TestControls.resetToDefaults()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

@@ -1493,10 +1493,6 @@ final class LizardAnimator: NSObject {
 
     private static func makeRenderer(for kind: RendererKind) -> any LizardRendering {
         switch kind {
-        case .canvas2D:    Lizard2DRenderer()
-        case .realityView: LizardRealityRenderer()
-        case .arView:      LizardARRenderer()
-        case .manual3D:    LizardManualRenderer()
         case .realModel:   LizardManualRenderer(scene: RealLizardModel())
         }
     }

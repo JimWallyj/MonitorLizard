@@ -3,27 +3,16 @@
 //  MonitorLizard
 //
 //  Phase 1 step 2 test switch: which drawing method the habitat uses.
-//  Saved in UserDefaults so the choice survives relaunches.
+//  Phase 6 step 3: only the real lizard remains (the test renderers were removed);
+//  kept as a type so a stored old choice falls back to it.
 //
 
 enum RendererKind: String, CaseIterable, Identifiable {
-    case canvas2D
-    case realityView
-    case arView
-    case manual3D
     case realModel
 
     static let storageKey = "rendererKind"
 
     var id: String { rawValue }
 
-    var displayName: String {
-        switch self {
-        case .canvas2D:    "2D (Canvas)"
-        case .realityView: "3D (RealityView)"
-        case .arView:      "3D (ARView)"
-        case .manual3D:    "3D stand-in (Manual, capped)"
-        case .realModel:   "3D Real lizard – recommended"
-        }
-    }
+    var displayName: String { "3D Real lizard" }
 }

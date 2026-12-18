@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "A76A713F30A9754200974407"
-               BuildableName = "MonitorLizard.app"
+               BuildableName = "Monitor Lizard.app"
                ReferencedContainer = "container:MonitorLizard.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -65,7 +65,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A76A713F30A9754200974407"
-            BuildableName = "MonitorLizard.app"
+            BuildableName = "Monitor Lizard.app"
             ReferencedContainer = "container:MonitorLizard.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -81,7 +81,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A76A713F30A9754200974407"
-            BuildableName = "MonitorLizard.app"
+            BuildableName = "Monitor Lizard.app"
             ReferencedContainer = "container:MonitorLizard.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

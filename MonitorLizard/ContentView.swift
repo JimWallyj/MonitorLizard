@@ -13,7 +13,6 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(LizardController.self) private var controller
-    @AppStorage(RendererKind.storageKey) private var rendererRaw = RendererKind.realModel.rawValue
     @AppStorage(TestControls.visibleKey) private var testControls = false
     @AppStorage(AppDelegate.showInDockKey) private var showInDock = false
     @AppStorage(LizardAnimator.sizeKey) private var size = 1.0
@@ -43,6 +42,7 @@ struct ContentView: View {
     var body: some View {
         // Phase 6: scrolls, so the window can be made shorter than everything in it (the test controls
         // make it taller than a laptop screen).
+        ScrollViewReader { proxy in
         ScrollView {
         VStack(spacing: 14) {
             // Phase 6 step 2: the app icon (AppIcon.icon), as macOS draws it.
@@ -158,16 +158,10 @@ struct ContentView: View {
             // Phase 5 step 1: developer test controls, shown with ⌥⇧⌘L.
             if testControls {
                 Divider()
+                    .id("testControls")
                 Text("Test controls (⌥⇧⌘L hides them)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Picker("Renderer (test)", selection: $rendererRaw) {
-                    ForEach(RendererKind.allCases) { kind in
-                        Text(kind.displayName).tag(kind.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-
                 Picker("View (test)", selection: $viewRaw) {
                     Text("Auto (lizard chooses)").tag("auto")
                     ForEach(LizardView.allCases) { view in
@@ -229,6 +223,15 @@ struct ContentView: View {
             }
         }
         .padding(24)
+        }
+        .onChange(of: testControls) { _, shown in
+            // Phase 6 step 3: the window may be shorter than its contents; bring the test
+            // controls into view when ⌥⇧⌘L shows them.
+            guard shown else { return }
+            DispatchQueue.main.async {
+                withAnimation { proxy.scrollTo("testControls", anchor: .top) }
+            }
+        }
         }
         .frame(minWidth: 360, maxWidth: 360, minHeight: 320, idealHeight: 760, maxHeight: .infinity)
         .onAppear { refreshLoginState() }
