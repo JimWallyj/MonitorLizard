@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         applyDockSetting()
+        // Phase 6 step 5 (QA): the lizard comes back as it was left, also after a login or restart.
+        LizardController.shared.restoreLastState()
         defaultsObserver = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyDockSetting() }

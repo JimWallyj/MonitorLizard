@@ -19,9 +19,11 @@ nonisolated enum Energy {
         UserDefaults.standard.object(forKey: storageKey) as? Double ?? 0.5
     }
 
-    /// How much calmer than normal: 2 at Calm, 1 in the middle, 0.5 at Lively.
+    /// How much calmer than normal: 4 at Calm, 1 in the middle, 0.25 at Lively.
+    /// Phase 6 step 5 (QA, developer): was 2…0.5, too subtle to notice. Now Calm rests and sleeps
+    /// most of the time (and uses less battery), and Lively rarely stops.
     static func calmness(_ energy: Double) -> Double {
-        pow(2, (0.5 - min(max(energy, 0), 1)) * 2)
+        pow(4, (0.5 - min(max(energy, 0), 1)) * 2)
     }
 
     /// Round 2: seconds of walking between stops along the way. Stops at targets alone were too

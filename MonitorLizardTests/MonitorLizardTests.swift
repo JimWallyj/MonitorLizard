@@ -127,7 +127,8 @@ struct AutoPauseTests {
 struct ShortcutsTests {
 
     @Test func offersStartPauseAndStop() {
-        #expect(MonitorLizardShortcuts.appShortcuts.count == 3)
+        #expect(MonitorLizardShortcuts.appShortcuts.count == 4)
+        #expect(String(localized: ResumeLizardIntent.title) == "Resume Monitor Lizard")
         #expect(String(localized: StartLizardIntent.title) == "Start Monitor Lizard")
         #expect(String(localized: PauseLizardIntent.title) == "Pause Monitor Lizard")
         #expect(String(localized: StopLizardIntent.title) == "Stop Monitor Lizard")
@@ -170,5 +171,48 @@ struct DisplayLayoutTests {
         #expect(DisplayLayout(displays: [macBook, apart]).crossings(from: 1).isEmpty)
         #expect(DisplayLayout(displays: [macBook, corner]).crossings(from: 1).isEmpty)   // only a corner touches
         #expect(DisplayLayout(displays: [macBook]).crossings(from: 1).isEmpty)
+    }
+}
+
+
+/// Phase 6 step 5 (QA): the lizard comes back as it was left.
+@MainActor
+struct LastStateTests {
+
+    private func store() -> UserDefaults {
+        let name = "LastStateTests-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    @Test func runningComesBackRunning() {
+        let d = store()
+        LizardController(habitat: FakeHabitat(), stateStore: d).start()
+        let habitat = FakeHabitat()
+        let again = LizardController(habitat: habitat, stateStore: d)
+        again.restoreLastState()
+        #expect(again.state == .running)
+        #expect(habitat.calls == ["show"])
+    }
+
+    @Test func pausedComesBackPaused() {
+        let d = store()
+        let first = LizardController(habitat: FakeHabitat(), stateStore: d)
+        first.start(); first.pause()
+        let again = LizardController(habitat: FakeHabitat(), stateStore: d)
+        again.restoreLastState()
+        #expect(again.state == .paused)
+    }
+
+    @Test func stoppedOrNothingStaysStopped() {
+        let d = store()
+        let fresh = LizardController(habitat: FakeHabitat(), stateStore: d)
+        fresh.restoreLastState()
+        #expect(fresh.state == .stopped)
+        fresh.start(); fresh.stop()
+        let again = LizardController(habitat: FakeHabitat(), stateStore: d)
+        again.restoreLastState()
+        #expect(again.state == .stopped)
     }
 }

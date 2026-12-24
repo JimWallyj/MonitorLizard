@@ -92,6 +92,7 @@ struct ContentView: View {
                             .accessibilityValue(energy < 0.34 ? "Calm" : energy > 0.66 ? "Lively" : "Normal")
                         Text("Lively").font(.caption).foregroundStyle(.secondary)
                     }
+                    .help("Calm: rests and sleeps most of the time, and uses less battery. Lively: roams and rarely stops.")
                     HStack {
                         Text("Size")
                         Slider(value: Binding(get: { sizeDraft ?? size }, set: { sizeDraft = $0 }),

@@ -37,10 +37,17 @@ enum LizardState: String, Sendable {
 @Observable
 final class LizardController {
 
-    private(set) var state: LizardState = .stopped
+    private(set) var state: LizardState = .stopped {
+        didSet { stateStore?.set(state.rawValue, forKey: Self.lastStateKey) }
+    }
 
     /// Phase 5 step 4: the app's one controller, shared with the Shortcuts actions.
-    static let shared = LizardController(watchSystem: true)
+    static let shared = LizardController(watchSystem: true, stateStore: .standard)
+
+    /// Phase 6 step 5 (QA): the state the lizard was last left in (running, paused or stopped), so
+    /// it comes back the same way after quitting, logging out or restarting.
+    nonisolated static let lastStateKey = "lizardLastState"
+    private let stateStore: UserDefaults?
 
     private let habitat: any HabitatPresenting
     private var monitor: AutoPauseMonitor?
@@ -52,10 +59,25 @@ final class LizardController {
 
     /// - Parameter watchSystem: watch for lock, screen saver, display sleep, Low Power Mode and
     ///   full-screen apps (the app; tests leave it off).
-    init(habitat: any HabitatPresenting = HabitatController(), watchSystem: Bool = false) {
+    /// - Parameter stateStore: where to remember the state between launches (the app; tests
+    ///   leave it off or give their own).
+    init(habitat: any HabitatPresenting = HabitatController(), watchSystem: Bool = false,
+         stateStore: UserDefaults? = nil) {
         self.habitat = habitat
+        self.stateStore = stateStore
         if watchSystem {
             monitor = AutoPauseMonitor { [weak self] reason in self?.setAutoPause(reason) }
+        }
+    }
+
+    /// At launch: put the lizard back as it was left (out, paused, or stopped).
+    func restoreLastState() {
+        guard let stored = stateStore?.string(forKey: Self.lastStateKey),
+              let last = LizardState(rawValue: stored) else { return }
+        switch last {
+        case .stopped: break
+        case .running: start()
+        case .paused:  start(); pause()
         }
     }
 
