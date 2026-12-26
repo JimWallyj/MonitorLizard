@@ -152,9 +152,12 @@ struct ContentView: View {
                 Text("App").font(.headline)
             }
 
-            Button("About Monitor Lizard") { AboutBox.show() }
-                .buttonStyle(.link)
-                .font(.caption)
+            HStack(spacing: 18) {
+                Button("Help") { HelpPage.open() }
+                Button("About Monitor Lizard") { AboutBox.show() }
+            }
+            .buttonStyle(.link)
+            .font(.caption)
 
             // Phase 5 step 1: developer test controls, shown with ⌥⇧⌘L.
             if testControls {

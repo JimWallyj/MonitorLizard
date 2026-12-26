@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor Lizard Help</title>
+<style>
+  :root {
+    --teal: #1F8C8E; --teal-soft: #E3F4F1; --ink: #1d1d1f; --muted: #5f6368;
+    --bg: #ffffff; --card: #f5f5f7; --line: #e3e3e6;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --teal: #5CC8C2; --teal-soft: #17393a; --ink: #f2f2f4; --muted: #a8a8ad;
+            --bg: #1c1c1e; --card: #2a2a2d; --line: #3a3a3d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 24px 80px; }
+  header { display: flex; align-items: center; gap: 20px; margin-bottom: 8px; }
+  header img { width: 88px; height: 88px; }
+  h1 { font-size: 36px; line-height: 1.1; margin: 0; letter-spacing: -0.01em; }
+  .tagline { color: var(--muted); margin: 4px 0 0; }
+  nav { background: var(--card); border-radius: 14px; padding: 14px 20px; margin: 28px 0 8px; }
+  nav ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav a { color: var(--teal); text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  h2 { font-size: 24px; margin: 48px 0 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 18px; margin: 24px 0 6px; }
+  p, li { max-width: 68ch; }
+  a { color: var(--teal); }
+  figure { margin: 18px 0; }
+  figure img { display: block; max-width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin: 18px 0; }
+  .grid figure { margin: 0; }
+  .grid img { width: 100%; height: 170px; object-fit: contain; background: var(--card); }
+  .tip { background: var(--teal-soft); border-radius: 12px; padding: 12px 16px; margin: 16px 0; }
+  .tip strong { color: var(--teal); }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 16px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  kbd { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--card);
+        border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+  .q { font-weight: 600; margin: 20px 0 4px; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <img src="{{icon}}" alt="">
+  <div>
+    <h1>Monitor Lizard Help</h1>
+    <p class="tagline">An Asian water monitor that roams your desktop. Version 1.0.</p>
+  </div>
+</header>
+
+<nav aria-label="Contents">
+  <ol>
+    <li><a href="#meet">Meet your lizard</a></li>
+    <li><a href="#start">Getting started</a></li>
+    <li><a href="#settings">Settings</a></li>
+    <li><a href="#autopause">When it pauses by itself</a></li>
+    <li><a href="#shortcuts">Shortcuts, Spotlight and Siri</a></li>
+    <li><a href="#faq">Troubleshooting and questions</a></li>
+    <li><a href="#credits">Credits</a></li>
+  </ol>
+</nav>
+
+<h2 id="meet">1. Meet your lizard</h2>
+<p>Monitor Lizard puts a small, realistic Asian water monitor on your Mac. It lives behind your windows, just above the desktop, and goes about its day while you work. It will not interfere with your activity. Your clicks always pass straight through it to whatever is underneath.</p>
+
+<div class="grid">
+  <figure><img src="{{tongue}}" alt="The lizard walking on the desktop, seen from above, flicking its tongue"><figcaption>Roaming the desktop, tasting the air.</figcaption></figure>
+  <figure><img src="{{tongueledge}}" alt="The lizard walking along the top of a window, tongue out"><figcaption>Walking along the top of a window.</figcaption></figure>
+  <figure><img src="{{side}}" alt="The lizard climbing the side of a window"><figcaption>Climbing a window's side.</figcaption></figure>
+  <figure><img src="{{corner}}" alt="The lizard climbing over the corner of a window"><figcaption>Going over a corner.</figcaption></figure>
+  <figure><img src="{{glass}}" alt="The lizard's pale belly as it crawls on the inside of the screen"><figcaption>On the glass: you see its belly, as if it's inside your screen.</figcaption></figure>
+  <figure><img src="{{look}}" alt="The lizard on a window top with its head raised, looking around"><figcaption>Stopping to look around.</figcaption></figure>
+  <figure><img src="{{rearup}}" alt="The lizard rearing up on a window top, head held high"><figcaption>Rearing up for a better view.</figcaption></figure>
+  <figure><img src="{{bask}}" alt="The lizard lying flat along the top of a window"><figcaption>Basking flat on a warm window top.</figcaption></figure>
+  <figure><img src="{{asleep}}" alt="The lizard asleep on the desktop, legs spread out, seen from above"><figcaption>Asleep, stretched out on the desktop.</figcaption></figure>
+</div>
+
+<h3>What it does</h3>
+<ul>
+  <li><strong>Roams:</strong> a slow, deliberate prowl across the desktop, choosing for itself where to go next.</li>
+  <li><strong>Climbs:</strong> it walks behind open windows or along the tops of windows and the top of the Dock, climbs up and down window sides, and goes over the corners.</li>
+  <li><strong>Visits the glass:</strong> now and then it walks off the edge of the screen and comes back on the inside of the glass, belly showing.</li>
+  <li><strong>Rides along:</strong> drag the window it's standing on and it rides with it. Minimise or close that window and it drops to the desktop and walks on. Move a window very fast and you can shake it off.</li>
+  <li><strong>Rests:</strong> it stops to look around, basks flat on a warm edge, stretches, scratches the ground, rears up on its hind legs, or lashes its tail.</li>
+  <li><strong>Sleeps:</strong> after a while it stretches out for a nap, breathing slowly, then wakes with a stretch and carries on.</li>
+  <li><strong>Crosses displays:</strong> with more than one display, it occasionally walks across to another one, where the two screens meet.</li>
+</ul>
+
+<h2 id="start">2. Getting started</h2>
+<p>Monitor Lizard lives in the <strong>menu bar</strong>, at the top right of your screen: look for the small lizard. Click it for a menu with <strong>Start</strong>, <strong>Pause</strong> and <strong>Stop</strong>, <strong>Open Monitor Lizard…</strong>, <strong>Monitor Lizard Help</strong>, <strong>About Monitor Lizard</strong> and <strong>Quit</strong>.</p>
+
+<figure><img style="max-width:420px;width:100%" src="{{menu}}" alt="The Monitor Lizard menu open in the menu bar"><figcaption>The menu bar menu. The top line shows what the lizard is doing.</figcaption></figure>
+
+<figure><img style="max-width:520px;width:100%" src="{{hero}}" alt="The Monitor Lizard window, with the lizard on the desktop beside it"><figcaption>The Monitor Lizard window. Open it from the menu bar with <em>Open Monitor Lizard…</em></figcaption></figure>
+
+<table>
+  <tr><th>Button</th><th>What it does</th></tr>
+  <tr><td><strong>Start</strong></td><td>Puts the lizard on your desktop.</td></tr>
+  <tr><td><strong>Pause</strong></td><td>Freezes it where it is. It stays on screen. The button then reads <strong>Resume</strong>.</td></tr>
+  <tr><td><strong>Stop</strong></td><td>Takes it off your desktop.</td></tr>
+</table>
+<p>Closing the window doesn't stop the lizard: it keeps roaming, and the menu bar menu is always there. To close the app completely, choose <strong>Quit</strong> from the menu.</p>
+<div class="tip"><strong>It remembers.</strong> The lizard comes back the way you left it. If it was out when you quit, logged out or restarted, it comes back out next time. If you stopped it, it stays stopped.</div>
+
+<h2 id="settings">3. Settings</h2>
+<table>
+  <tr><th>Setting</th><th>What it does</th></tr>
+  <tr><td><strong>Energy</strong></td><td>How busy the lizard is. <strong>Calm</strong>: rests, basks and sleeps most of the time, and uses less battery. <strong>Lively</strong>: roams the screen and rarely stops. The middle is a balance of both. Walking speed never changes.</td></tr>
+  <tr><td><strong>Size</strong></td><td>From 50% to 150%. The lizard changes size when you let go of the slider.</td></tr>
+  <tr><td><strong>Click to wake</strong></td><td>When on, click a resting lizard and it reacts: a sleeping or basking lizard is startled and hurries off; one that's resting turns to look at you and flicks its tongue. Everywhere else, clicks pass straight through.</td></tr>
+  <tr><td><strong>Displays</strong></td><td><strong>All displays</strong> lets it wander onto other displays where they meet. <strong>Main display only</strong> keeps it on the display with the menu bar.</td></tr>
+  <tr><td><strong>Show in Dock</strong></td><td>Off: the app lives only in the menu bar. On: it also appears in the Dock and when you switch apps with <kbd>⌘</kbd><kbd>Tab</kbd>.</td></tr>
+  <tr><td><strong>Launch at login</strong></td><td>Opens Monitor Lizard when you log in. macOS may ask you to allow it the first time: follow the <em>Open Settings…</em> link if one appears.</td></tr>
+</table>
+
+<h2 id="autopause">4. When it pauses by itself</h2>
+<p>To stay out of your way and save power, the lizard holds still on its own when:</p>
+<ul>
+  <li>your Mac is locked, the screen saver is on, or the display is asleep;</li>
+  <li><strong>Low Power Mode</strong> is on;</li>
+  <li>an app is in <strong>full screen</strong> on the lizard's display.</li>
+</ul>
+<p>It carries on by itself when that ends. The window shows <em>Paused automatically</em> and the reason. If you want it to keep going anyway, press <strong>Resume</strong>.</p>
+<p>If <strong>Reduce Motion</strong> is on (System Settings → Accessibility → Display), the lizard falls asleep where it is and stays still. It wakes up when you turn Reduce Motion off.</p>
+
+<h2 id="shortcuts">5. Shortcuts, Spotlight and Siri</h2>
+<p>Monitor Lizard adds four actions to your Mac: <strong>Start Monitor Lizard</strong>, <strong>Pause Monitor Lizard</strong>, <strong>Resume Monitor Lizard</strong> and <strong>Stop Monitor Lizard</strong>.</p>
+<h3>Spotlight</h3>
+<p>Press <kbd>⌘</kbd><kbd>Space</kbd> and type <em>Start Monitor Lizard</em>, or just <em>Pause</em>, <em>Resume</em> or <em>Stop</em>, then press <kbd>Return</kbd>.</p>
+<h3>Shortcuts app</h3>
+<p>In the Shortcuts app, make a new shortcut, search the action list for <em>Monitor Lizard</em>, and add any of the four actions to your own shortcuts and automations.</p>
+<h3>Siri: make your own phrase</h3>
+<p>Siri works best with a shortcut you name yourself. It takes about 30 seconds:</p>
+<ol>
+  <li>Open the <strong>Shortcuts</strong> app and click <strong>+</strong> to make a new shortcut.</li>
+  <li>Search the action list for <em>Monitor Lizard</em> and add <strong>Start Monitor Lizard</strong>.</li>
+  <li>Name the shortcut <strong>Lizard out</strong>.</li>
+  <li>Say <em>"Hey Siri, Lizard out."</em></li>
+</ol>
+<p>Make a second one called <strong>Lizard in</strong> with <strong>Stop Monitor Lizard</strong>, and one with <strong>Pause</strong> if you like.</p>
+<div class="tip"><strong>Good to know:</strong> phrases that start with "Stop" or "Pause" go to Siri's own commands first. "Stop Monitor Lizard" makes Siri quit the app, and "Pause…" is taken as a music command. Your own names, such as "Lizard out" and "Lizard in", avoid that.</div>
+
+<h2 id="faq">6. Troubleshooting and questions</h2>
+<p class="q">Where did the lizard go?</p>
+<p>It may be behind a window, on the glass just off the edge of the screen, on another display, or paused automatically (see section 4). Open the window from the menu bar to see its status. Pressing <strong>Stop</strong> and then <strong>Start</strong> brings it back to the middle of your screen.</p>
+<p class="q">Can I click things underneath it?</p>
+<p>Yes. The lizard never takes your clicks, even when it's walking over a desktop folder. Only a resting lizard reacts to a click, and only when <em>Click to wake</em> is on.</p>
+<p class="q">It fell off a window.</p>
+<p>That happens when its window is minimised, closed, maximised or moved suddenly. It lands on the desktop and walks on.</p>
+<p class="q">How do I stop it opening when I log in?</p>
+<p>Turn off <strong>Launch at login</strong> in the Monitor Lizard window. You can also remove it in System Settings → General → Login Items.</p>
+<p class="q">Does it use much battery?</p>
+<p>Very little when it's resting or asleep, and nothing at all while it's paused. It uses a bit more while it walks. For the lightest touch, set <strong>Energy</strong> towards <strong>Calm</strong>. It also pauses by itself in Low Power Mode.</p>
+<p class="q">Siri says it can't control Monitor Lizard.</p>
+<p>Make your own Siri phrase with the Shortcuts app, as described in section 5. Spotlight and the Shortcuts app work directly.</p>
+<p class="q">Can I hide the menu bar icon?</p>
+<p>Not in this version. The menu bar icon is how you reach the app when it isn't in the Dock.</p>
+
+<h2 id="credits">7. Credits</h2>
+<p>Monitor Lizard 1.0. © 2026 Jim Walejko.</p>
+<p>3D lizard model AI-generated (CGTrader AI: Flux 2 Pro image → Tripo3D), rigged in Blender.</p>
+
+<footer>Monitor Lizard Help · Version 1.0</footer>
+</main>
+</body>
+</html>

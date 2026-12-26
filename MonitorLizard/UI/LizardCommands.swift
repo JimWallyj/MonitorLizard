@@ -20,6 +20,12 @@ struct LizardCommands: Commands {
             Button("About Monitor Lizard") { AboutBox.show() }
         }
 
+        // Phase 6 step 6: Help → Monitor Lizard Help opens the user manual.
+        CommandGroup(replacing: .help) {
+            Button("Monitor Lizard Help") { HelpPage.open() }
+                .keyboardShortcut("?", modifiers: .command)
+        }
+
         CommandMenu("Lizard") {
             Button(controller.startTitle) { controller.start() }
                 .disabled(!controller.canStart)

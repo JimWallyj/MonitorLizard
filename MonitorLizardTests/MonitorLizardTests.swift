@@ -216,3 +216,13 @@ struct LastStateTests {
         #expect(again.state == .stopped)
     }
 }
+
+/// Phase 6 step 6: the user manual ships inside the app.
+@MainActor
+struct HelpPageTests {
+    @Test func helpPageIsBundled() {
+        let url = HelpPage.url
+        #expect(url != nil)
+        if let url { #expect((try? String(contentsOf: url, encoding: .utf8))?.contains("Monitor Lizard Help") == true) }
+    }
+}
