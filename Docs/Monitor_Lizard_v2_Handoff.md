@@ -21,7 +21,7 @@
 | What | Where |
 |---|---|
 | Xcode project | `~/Desktop/MonitorLizard` (Xcode 27, synchronized folders; project file `MonitorLizard.xcodeproj/project.xcproj` is JSON) |
-| GitHub | `https://github.com/JimWallyj/MonitorLizard` (public); commit after every working step; suggested tag `v1.0` for the submitted build |
+| GitHub | `https://github.com/JimWallyj/MonitorLizard` (public); commit after every working step. Tag **`v1.0`** = the build submitted to Apple (on `main`). **All v2 work happens on branch `v2`**; `main` stays at 1.0 for any App Review fix (switch to `main`, fix, upload, commit, switch back) |
 | Website (GitHub Pages, repo `jimwallyj.github.io`) | home https://jimwallyj.github.io/ · support/manual https://jimwallyj.github.io/monitor-lizard/ · privacy https://jimwallyj.github.io/monitor-lizard/privacy.html |
 | Website copies in the project | `Website/monitor-lizard/` (`index.html` = manual, `privacy.html`) |
 | Contact email | jimwallyapps@icloud.com |
@@ -77,4 +77,4 @@ Nothing here is agreed yet; start v2 by choosing and ordering these.
 
 ## 9. Suggested first message in the new Project
 
-> "Please read the Monitor Lizard v2 hand-off and the v1 dev plan in this Project. Then check you can reach `~/Desktop/MonitorLizard` on my Mac, confirm the build state (tests, git status), and help me choose and plan the version 2 features."
+> "Please read the Monitor Lizard v2 hand-off and the v1 dev plan in this Project. Then check you can reach `~/Desktop/MonitorLizard` on my Mac, confirm the build state (tests, git status — I should be on branch `v2`), and help me choose and plan the version 2 features."
