@@ -166,6 +166,8 @@ struct ContentView: View {
                 Text("Test controls (⌥⇧⌘L hides them)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                WallpaperTestView()                      // version 2 step 1
+
                 Picker("View (test)", selection: $viewRaw) {
                     Text("Auto (lizard chooses)").tag("auto")
                     ForEach(LizardView.allCases) { view in
