@@ -166,6 +166,7 @@ struct ContentView: View {
                 Text("Test controls (⌥⇧⌘L hides them)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                ChameleonTestView()                      // version 2 step 3b
                 WallpaperTestView()                      // version 2 step 1
 
                 Picker("View (test)", selection: $viewRaw) {

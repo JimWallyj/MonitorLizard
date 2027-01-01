@@ -40,5 +40,6 @@ nonisolated enum TestControls {
         d.set(false, forKey: LizardAnimator.preferSidesKey)
         d.set(false, forKey: BehaviourBrain.fastKey)
         d.set("normal", forKey: RestBehaviour.testKey)
+        d.set(false, forKey: ChameleonPreview.shownKey)            // version 2 step 3b
     }
 }
