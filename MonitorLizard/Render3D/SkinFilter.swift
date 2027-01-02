@@ -19,7 +19,8 @@ import Metal
 nonisolated final class SkinFilter: @unchecked Sendable {      // Metal's queue and pipeline are thread-safe
 
     /// How much of the green skin's own colour gives way (0…1).
-    static let defaultAmount = 0.75
+    /// All of it (chosen by the developer, 2027-01-01, after trying it on many wallpapers).
+    static let defaultAmount = 1.0
 
     let device: any MTLDevice
     private let queue: any MTLCommandQueue
@@ -81,11 +82,15 @@ nonisolated final class SkinFilter: @unchecked Sendable {      // Metal's queue 
         float through = smoothstep(0.03, 0.28, green) * amount;
         // The skin's own light and shade, kept as a darkening of what comes through (and a
         // little shine on the brightest scales).
-        float light = 0.16 + 1.25 * max(skin.r, max(skin.g, skin.b));
-        float passes = min(light, 0.92);
+        float bright = max(skin.r, max(skin.g, skin.b));
+        float light = 0.16 + 1.25 * bright;
+        float passes = 0.9 * min(light, 0.92);
         float shine = clamp(light - 0.92, 0.0, 0.5) * 0.5;
         float alpha = dot.a * (1.0 - through * passes);
-        float3 colour = dot.rgb * (1.0 - through) + dot.a * through * shine;
+        // Step 4: a faint sheen of his own, so he stays whole on a black wallpaper (without it
+        // his green skin vanished there and his feet looked detached).
+        float3 sheen = dot.a * (shine + 0.15 * bright * bright) + 0.18 * dot.rgb;
+        float3 colour = dot.rgb * (1.0 - through) + through * sheen;
         shown.write(float4(min(colour, float3(alpha)), alpha), at);
     }
     """

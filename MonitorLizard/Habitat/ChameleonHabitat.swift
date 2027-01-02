@@ -1,10 +1,12 @@
 //
-//  ChameleonPreview.swift
+//  ChameleonHabitat.swift
 //  MonitorLizard
 //
-//  Version 2 step 3b (test): the chameleon standing still on the desktop, in a
-//  small window of his own. He can be dragged around to see him against
-//  different parts of the wallpaper. Nothing here touches the monitor lizard.
+//  The chameleon's place on the desktop: a small see-through window of his own,
+//  behind the user's windows. Version 2 step 4: for now he stands still and looks
+//  about; the walk comes next. Separate from the monitor lizard's code.
+//  While the test controls are showing he can be dragged around; otherwise clicks
+//  pass through him.
 //
 
 import AppKit
@@ -14,11 +16,11 @@ import QuartzCore
 import RealityKit
 
 @Observable
-final class ChameleonPreview {
+final class ChameleonHabitat: HabitatPresenting {
 
-    static let shared = ChameleonPreview()
+    static let shared = ChameleonHabitat()
 
-    nonisolated static let shownKey = "chameleonPreview"
+    // Test controls.
     nonisolated static let poseKey = "chameleonPose"
     nonisolated static let fromAboveKey = "chameleonFromAbove"
     /// Step 3c: how much the wallpaper shows through his green skin (0…1).
@@ -30,63 +32,92 @@ final class ChameleonPreview {
     @ObservationIgnored private var window: HabitatWindow?
     @ObservationIgnored private var picture: ChameleonPicture?
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var isPaused = false
 
-    /// Shows or hides him, to match the test switch.
-    func update() {
-        UserDefaults.standard.bool(forKey: Self.shownKey) ? show() : hide()
+    // MARK: - HabitatPresenting
+
+    func show() {
+        if window == nil { open() }
+        setPaused(false)
+        window?.orderFrontRegardless()
     }
 
-    private func show() {
-        guard window == nil, let screen = NSScreen.screens.first else { return }
-        status = "Loading…"
-        let picture = ChameleonPicture()
-        let window = HabitatWindow.make(for: screen, content: picture)
-        window.ignoresMouseEvents = false            // so he can be dragged
-        let side = ChameleonModel.viewSize
-        window.setFrame(CGRect(x: screen.visibleFrame.midX - side / 2, y: screen.visibleFrame.midY - side / 2,
-                               width: side, height: side), display: false)
-        self.window = window
-        self.picture = picture
-        window.orderFrontRegardless()
-        Task { [weak self, weak picture] in
-            do {
-                try await picture?.model.load()
-                self?.status = "On the desktop, behind your windows. Drag him to move him."
-            } catch {
-                self?.status = "Couldn't load him: \(error)"
-            }
-            TestControls.log("Monitor Lizard: chameleon: \(self?.status ?? "")")
-        }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
-        }
+    func setPaused(_ paused: Bool) {
+        isPaused = paused
+        picture?.framesDrawn = 0
+        if window != nil { startTimer() }            // when pausing, it stops itself (see tick)
     }
 
-    private func hide() {
+    func hide() {
         timer?.invalidate()
         timer = nil
         window?.orderOut(nil)
         window?.close()
         window = nil
         picture = nil
+        isPaused = false
         status = ""
     }
 
+    // MARK: - Private
+
+    private func open() {
+        guard let screen = NSScreen.screens.first else { return }
+        status = "Loading…"
+        let picture = ChameleonPicture()
+        let window = HabitatWindow.make(for: screen, content: picture)
+        self.window = window
+        self.picture = picture
+        center(window, on: screen, side: ChameleonModel.viewSize)
+        Task { [weak self] in
+            var result = "On the desktop, behind your windows. Drag him to move him."
+            do { try await picture.model.load() } catch { result = "Couldn't load him: \(error)" }
+            guard let self, self.picture === picture else { return }
+            self.status = result
+            TestControls.log("Monitor Lizard: chameleon: \(result)")
+        }
+    }
+
+    private func center(_ window: NSWindow, on screen: NSScreen, side: CGFloat) {
+        let area = screen.visibleFrame
+        window.setFrame(CGRect(x: area.midX - side / 2, y: area.midY - side / 2, width: side, height: side), display: false)
+    }
+
+    private func startTimer() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+    }
+
     private func tick() {
+        guard let window, let picture else { return }
+        // Paused: once he has been drawn, nothing more needs doing.
+        if isPaused, picture.framesDrawn >= 3 {
+            timer?.invalidate()
+            timer = nil
+            return
+        }
         let defaults = UserDefaults.standard
-        // The switch also goes off when the test controls are hidden.
-        guard defaults.bool(forKey: Self.shownKey), let window, let picture else { return hide() }
+        let dragging = TestControls.isVisible
+        if window.ignoresMouseEvents == dragging { window.ignoresMouseEvents = !dragging }
 
         // The size setting, keeping his middle in place.
         let size = defaults.object(forKey: LizardAnimator.sizeKey) as? Double ?? 1
         let side = ChameleonModel.viewSize * min(max(size, 0.5), 1.5)
-        if abs(window.frame.width - side) > 0.5 {
-            let f = window.frame
+        let f = window.frame
+        if abs(f.width - side) > 0.5 {
             window.setFrame(CGRect(x: f.midX - side / 2, y: f.midY - side / 2, width: side, height: side), display: false)
+        }
+        // A display was unplugged or changed size: back to the middle of the main one.
+        if !NSScreen.screens.contains(where: { $0.frame.contains(CGPoint(x: f.midX, y: f.midY)) }),
+           let screen = NSScreen.screens.first {
+            center(window, on: screen, side: side)
         }
         picture.draw(pose: ChameleonPose(rawValue: defaults.string(forKey: Self.poseKey) ?? "") ?? .standing,
                      fromAbove: defaults.bool(forKey: Self.fromAboveKey), side: side,
-                     seeThrough: defaults.object(forKey: Self.seeThroughKey) as? Double ?? SkinFilter.defaultAmount)
+                     seeThrough: defaults.object(forKey: Self.seeThroughKey) as? Double ?? SkinFilter.defaultAmount,
+                     eyesMove: !isPaused && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 }
 
@@ -101,6 +132,8 @@ final class ChameleonPicture: NSView {
     private let metalLayer = CAMetalLayer()
     private let shadowLayer = CALayer()
     private var frameInFlight = false
+    /// Pictures drawn since this was last set to 0.
+    var framesDrawn = 0
     private var lastTime = CACurrentMediaTime()
     private var leftEye = WanderingEye(), rightEye = WanderingEye()
 
@@ -129,13 +162,15 @@ final class ChameleonPicture: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
 
-    func draw(pose: ChameleonPose, fromAbove: Bool, side: CGFloat, seeThrough: Double) {
+    func draw(pose: ChameleonPose, fromAbove: Bool, side: CGFloat, seeThrough: Double, eyesMove: Bool) {
         guard let renderer, model.isReady, !frameInFlight else { return }
         let now = CACurrentMediaTime()
         let elapsed = min(now - lastTime, 0.2)
         lastTime = now
-        leftEye.update(by: elapsed)
-        rightEye.update(by: elapsed)
+        if eyesMove {
+            leftEye.update(by: elapsed)
+            rightEye.update(by: elapsed)
+        }
         model.apply(pose, leftEye: leftEye.gaze, rightEye: rightEye.gaze, fromAbove: fromAbove)
 
         let scale = window?.backingScaleFactor ?? 2
@@ -174,6 +209,7 @@ final class ChameleonPicture: NSView {
                     finished()
                 }
             })
+            framesDrawn += 1
         } catch {
             frameInFlight = false
             TestControls.log("Monitor Lizard: chameleon drawing failed: \(error)")

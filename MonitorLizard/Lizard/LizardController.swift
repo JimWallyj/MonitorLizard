@@ -61,7 +61,7 @@ final class LizardController {
     ///   full-screen apps (the app; tests leave it off).
     /// - Parameter stateStore: where to remember the state between launches (the app; tests
     ///   leave it off or give their own).
-    init(habitat: any HabitatPresenting = HabitatController(), watchSystem: Bool = false,
+    init(habitat: any HabitatPresenting = SpeciesHabitat(), watchSystem: Bool = false,
          stateStore: UserDefaults? = nil) {
         self.habitat = habitat
         self.stateStore = stateStore

@@ -15,6 +15,7 @@ struct ContentView: View {
     @Environment(LizardController.self) private var controller
     @AppStorage(TestControls.visibleKey) private var testControls = false
     @AppStorage(AppDelegate.showInDockKey) private var showInDock = false
+    @AppStorage(Species.storageKey) private var species = Species.monitor     // version 2 step 4
     @AppStorage(LizardAnimator.sizeKey) private var size = 1.0
     /// While dragging the size slider: the lizard changes size when you let go.
     @State private var sizeDraft: Double?
@@ -58,6 +59,13 @@ struct ContentView: View {
             // Lizard: status and Start / Pause / Stop.
             GroupBox {
                 VStack(spacing: 12) {
+                    Picker("Species", selection: $species) {
+                        ForEach(Species.allCases) { Text($0.displayName).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .help("Which lizard lives on your desktop. One at a time.")
+
                     Label(controller.statusText, systemImage: controller.statusSymbol)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
@@ -166,7 +174,7 @@ struct ContentView: View {
                 Text("Test controls (⌥⇧⌘L hides them)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                ChameleonTestView()                      // version 2 step 3b
+                if species == .chameleon { ChameleonTestView() }     // version 2
 
                 Picker("View (test)", selection: $viewRaw) {
                     Text("Auto (lizard chooses)").tag("auto")
