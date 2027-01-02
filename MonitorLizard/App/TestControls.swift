@@ -40,7 +40,7 @@ nonisolated enum TestControls {
         d.set(false, forKey: LizardAnimator.preferSidesKey)
         d.set(false, forKey: BehaviourBrain.fastKey)
         d.set("normal", forKey: RestBehaviour.testKey)
-        d.set(ChameleonPose.standing.rawValue, forKey: ChameleonHabitat.poseKey)       // version 2
+        d.set(ChameleonPose.walking.rawValue, forKey: ChameleonHabitat.poseKey)       // version 2
         d.set(false, forKey: ChameleonHabitat.fromAboveKey)
         d.set(SkinFilter.defaultAmount, forKey: ChameleonHabitat.seeThroughKey)
     }

@@ -2,9 +2,9 @@
 //  ChameleonModel.swift
 //  MonitorLizard
 //
-//  Version 2 step 3b: the veiled chameleon (Resources/Chameleon.usdz, 40 bones),
-//  standing still. Loads the model, lights it like the monitor lizard, and holds
-//  a pose by turning bones. The walk comes later.
+//  Version 2: the veiled chameleon (Resources/Chameleon.usdz, 40 bones). Loads the
+//  model, lights it like the monitor lizard, and poses it: standing still (step 3b)
+//  or walking, with each leg reaching for its foot on the ground (step 5a).
 //
 
 import AppKit
@@ -12,14 +12,15 @@ import Foundation
 import RealityKit
 import simd
 
-/// How the chameleon stands (test control).
+/// What the chameleon does (test control): walks, or stands still in a pose.
 nonisolated enum ChameleonPose: String, CaseIterable, Identifiable, Sendable {
-    case standing, straightTail, mouthOpen
+    case walking, standing, straightTail, mouthOpen
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
+        case .walking:      "Walking"
         case .standing:     "Standing, tail curled"
         case .straightTail: "Tail straight"
         case .mouthOpen:    "Mouth open"
@@ -33,7 +34,8 @@ nonisolated enum ChameleonPose: String, CaseIterable, Identifiable, Sendable {
         if self != .straightTail {
             // The base lifts the tail clear of the ground; the rest winds into a spiral.
             for n in 1...18 {
-                let degrees: Float = n <= 3 ? 7 : n <= 7 ? 1 : -20 - Float(n - 8) * 3.5
+                // (Walking, he crouches, so the tail is carried a little higher.)
+                let degrees: Float = n <= 3 ? (self == .walking ? 9.5 : 7) : n <= 7 ? 1 : -20 - Float(n - 8) * 3.5
                 turns[String(format: "Tail%02d", n)] = degrees
             }
         }
@@ -45,7 +47,10 @@ nonisolated enum ChameleonPose: String, CaseIterable, Identifiable, Sendable {
 final class ChameleonModel {
 
     /// Bones the chameleon needs besides the tail.
-    static let neededBones = ["Pelvis", "Head", "Jaw", "Eye_L", "Eye_R", "Hand_L", "Hand_R", "Foot_L", "Foot_R"]
+    static let neededBones = ["Pelvis", "Spine1", "Spine2", "Spine3", "Neck1", "Neck2", "Head", "Jaw", "Eye_L", "Eye_R"]
+        + legBones.flatMap { $0 }
+    private static let legBones = [["UpperArm_L", "Forearm_L", "Hand_L"], ["UpperArm_R", "Forearm_R", "Hand_R"],
+                                   ["Thigh_L", "Shin_L", "Foot_L"], ["Thigh_R", "Shin_R", "Foot_R"]]
 
     /// Side of the square picture, in points, before the size setting.
     static let viewSize: CGFloat = 280
@@ -69,8 +74,11 @@ final class ChameleonModel {
     private var forward: SIMD3<Float> = [1, 0, 0]
     private var left: SIMD3<Float> = [0, 1, 0]
     private var up: SIMD3<Float> = [0, 0, 1]
-    /// The ground under the middle of the body, in the model's own units.
+    /// The ground under the middle of the body (between shoulders and hips), in the model's own units.
     private var ground: SIMD3<Float> = .zero
+    private var restGlobal: [simd_float4x4] = []
+    /// Step 5a: the three joints of each leg, in `ChameleonGait.Leg` order.
+    private var legs: [(root: Int, middle: Int, end: Int)] = []
 
     init() {
         // The same camera and light as the monitor lizard.
@@ -162,9 +170,14 @@ final class ChameleonModel {
         let ahead = position("Head") - position("Pelvis")
         forward = simd_normalize(ahead - up * simd_dot(ahead, up))
         left = simd_cross(up, forward)
-        // Measured from the model: the middle of the (curled) body is 0.07 ahead of the pelvis
+        // Measured from the model: halfway between shoulders and hips is 0.12 ahead of the pelvis
         // joint, and the ground is 0.12 below it.
-        ground = position("Pelvis") + forward * 0.07 - up * 0.12
+        ground = position("Pelvis") + forward * 0.12 - up * 0.12
+        restGlobal = globals
+        legs = Self.legBones.map { bones in
+            let i = bones.map { shortNames.firstIndex(of: $0) ?? 0 }
+            return (i[0], i[1], i[2])
+        }
     }
 
     // MARK: - Posing
@@ -172,13 +185,20 @@ final class ChameleonModel {
     /// Where an eye looks: degrees toward the front, and degrees up.
     struct Gaze { var ahead: Float = 0, up: Float = 0 }
 
-    /// - Parameter fromAbove: top view; otherwise side view, standing on a line 42 pt below the middle.
-    func apply(_ pose: ChameleonPose, leftEye: Gaze, rightEye: Gaze, fromAbove: Bool) {
+    /// The ground line, this far below the middle of the picture (points at 100% size).
+    static let groundBelowMiddle: CGFloat = 42
+
+    /// - Parameter stance: where his feet and body are, when walking; nil = standing in `pose`.
+    /// - Parameter heading: which way he faces: 0 = right, π = left (radians, anticlockwise from above).
+    /// - Parameter fromAbove: top view; otherwise side view.
+    func apply(_ pose: ChameleonPose, stance: ChameleonStance?, heading: Double,
+               leftEye: Gaze, rightEye: Gaze, fromAbove: Bool) {
         guard let model else { return }
         let pitches = pose.pitches
         func turn(_ degrees: Float, _ axis: SIMD3<Float>) -> simd_quatf {
             simd_quatf(angle: degrees * .pi / 180, axis: axis)
         }
+        let sway = Float(stance?.sway ?? 0)
         var globals = restLocal
         var locals = model.jointTransforms
         guard locals.count == restLocal.count else { return }
@@ -189,27 +209,84 @@ final class ChameleonModel {
             switch names[i] {
             case "Eye_L": rotation = turn(-leftEye.ahead, up) * turn(leftEye.up, forward)
             case "Eye_R": rotation = turn(rightEye.ahead, up) * turn(-rightEye.up, forward)
-            default: rotation = pitches[names[i]].map { turn($0, left) }
+            case "Pelvis" where stance != nil: rotation = turn(3 * sway, forward)
+            // The body bends gently from side to side; the neck undoes it, so the head stays steady.
+            case "Spine1", "Spine2", "Spine3": rotation = turn(2.5 * sway, up)
+            case "Neck1": rotation = turn(-3 * sway, up)
+            case "Neck2": rotation = turn(-2.5 * sway, up)
+            case "Head": rotation = turn(-2 * sway, up)
+            case let name:
+                rotation = pitches[name].map { turn($0, left) }
+                if let base = rotation, name.hasPrefix("Tail"), let n = Int(name.dropFirst(4)), n < 8 {
+                    rotation = base * turn(-1.6 * sway, up)
+                }
             }
             if let rotation {                        // about the bone's own joint
                 let place = g.columns.3
                 g = simd_float4x4(rotation) * g
                 g.columns.3 = place
             }
+            if names[i] == "Pelvis", let stance {
+                // Crouched 6 pt, riding up 2 pt with each rock, leaning 2 pt to the side.
+                let rise = (Float(stance.rise) * 2 - 6.15) / Self.pointsPerUnit
+                g.columns.3 += SIMD4(left * (0.010 * sway) + up * rise, 0)
+            }
             globals[i] = g
-            locals[i] = Transform(matrix: parent.inverse * g)
+        }
+        if let stance, stance.feet.count == legs.count {
+            for (leg, foot) in zip(legs, stance.feet) { reach(leg, for: foot, in: &globals) }
+        }
+        for i in order {
+            let parent = parents[i].map { globals[$0] } ?? matrix_identity_float4x4
+            locals[i] = Transform(matrix: parent.inverse * globals[i])
         }
         model.jointTransforms = locals
 
-        // Nose to the right, back up; then turned for the view.
+        // Facing along the line, back up; then turned for the view.
         let scale = Self.pointsPerUnit * Self.metersPerPoint
-        let facing = simd_float3x3(rows: [forward, left, up])
+        let facing = simd_float3x3(simd_quatf(angle: Float(heading), axis: [0, 0, 1]))
+            * simd_float3x3(rows: [forward, left, up])
         let view = fromAbove ? matrix_identity_float3x3
             : simd_float3x3(simd_quatf(angle: -.pi / 2 + 0.14, axis: [1, 0, 0]))     // seen 8° from above
         let turned = view * facing
         var place = -(turned * ground) * scale
-        if !fromAbove { place.y -= 42 * Self.metersPerPoint }
+        if !fromAbove { place.y -= Float(Self.groundBelowMiddle) * Self.metersPerPoint }
         carrier.transform = Transform(scale: SIMD3(repeating: scale), rotation: simd_quatf(turned), translation: place)
         carrier.isEnabled = true
+    }
+
+    /// Step 5a: bends a leg at the elbow or knee so its wrist or ankle is over `foot`.
+    private func reach(_ leg: (root: Int, middle: Int, end: Int), for foot: ChameleonGait.Foot,
+                       in globals: inout [simd_float4x4]) {
+        func place(_ m: simd_float4x4) -> SIMD3<Float> { [m.columns.3.x, m.columns.3.y, m.columns.3.z] }
+        let restRoot = place(restGlobal[leg.root]), restMiddle = place(restGlobal[leg.middle]), restEnd = place(restGlobal[leg.end])
+        let upper = simd_length(restMiddle - restRoot), lower = simd_length(restEnd - restMiddle)
+        let root = place(globals[leg.root])
+
+        // The wrist or ankle is 0.025 above the ground; a lifted foot goes up 0.045 more (9 pt).
+        let ppu = Self.pointsPerUnit, lift = Float(foot.lift)
+        let target = ground + forward * (Float(foot.along) / ppu) + left * (Float(foot.left) / ppu) + up * (0.025 + 0.045 * lift)
+        let way = target - root
+        let distance = min(simd_length(way), 0.985 * (upper + lower))
+        let direction = simd_normalize(way)
+
+        // It bends the same way as in the model's own stance.
+        let restAxis = simd_normalize(restEnd - restRoot)
+        var bend = restMiddle - restRoot
+        bend -= restAxis * simd_dot(bend, restAxis)
+        bend = simd_normalize(bend - direction * simd_dot(bend, direction))
+        let cosine = min(max((upper * upper + distance * distance - lower * lower) / (2 * upper * distance), -1), 1)
+        let middle = root + direction * (upper * cosine) + bend * (upper * sqrt(1 - cosine * cosine))
+        let end = root + direction * distance
+
+        func set(_ joint: Int, _ rotation: simd_quatf, at p: SIMD3<Float>) {
+            var g = simd_float4x4(rotation) * restGlobal[joint]
+            g.columns.3 = SIMD4(p, 1)
+            globals[joint] = g
+        }
+        set(leg.root, simd_quatf(from: (restMiddle - restRoot) / upper, to: simd_normalize(middle - root)), at: root)
+        set(leg.middle, simd_quatf(from: (restEnd - restMiddle) / lower, to: simd_normalize(end - middle)), at: middle)
+        // The foot stays flat on the ground; lifted, the toes hang.
+        set(leg.end, simd_quatf(angle: Float(foot.yaw), axis: up) * simd_quatf(angle: 0.56 * lift, axis: left), at: end)
     }
 }

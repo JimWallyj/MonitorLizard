@@ -9,7 +9,7 @@
 import SwiftUI
 
 struct ChameleonTestView: View {
-    @AppStorage(ChameleonHabitat.poseKey) private var pose = ChameleonPose.standing.rawValue
+    @AppStorage(ChameleonHabitat.poseKey) private var pose = ChameleonPose.walking.rawValue
     @AppStorage(ChameleonHabitat.fromAboveKey) private var fromAbove = false
     @AppStorage(ChameleonHabitat.seeThroughKey) private var seeThrough = SkinFilter.defaultAmount
 
