@@ -163,7 +163,8 @@ def smooth_weights(verts, rounds):
 for v in bm.verts:
     if not any(w > 1e-4 for w in v[D].values()): v[D][nearest(v.co)] = 1.0
     x, y, z = M(v.co)
-    k = 1.0 if is_helmet(y, z) else smooth(.276, .300, z)            # the skull is rigid
+    # The skull is rigid. (Not the front toes, which reach as far forward, down at y < -.12.)
+    k = 1.0 if is_helmet(y, z) else smooth(.276, .300, z) if y > -.10 else 0.0
     if k > 0:
         for g in list(v[D].keys()): v[D][g] *= 1 - k
         v[D][G["Head"]] = v[D].get(G["Head"], 0) + k
@@ -208,7 +209,7 @@ for kind, es, up in ((1, upper, False), (2, lower, True)):
     bmesh.ops.triangulate(bm, faces=[f])
 for v in bm.verts:
     x, y, z = M(v.co)
-    if z > MOUTH_CORNER and (v[part] == 2 or (v[part] == 0 and y < 0)):
+    if z > MOUTH_CORNER and (v[part] == 2 or (v[part] == 0 and -.10 < y < 0)):
         k = smooth(MOUTH_CORNER, MOUTH_CORNER + .022, z)
         for g in list(v[D].keys()): v[D][g] *= 1 - k
         v[D][G["Jaw"]] = k
@@ -239,6 +240,13 @@ for s, S in ((1, "L"), (-1, "R")):
         face([bottom, grid[-1][k], grid[-1][j]], [U(RINGS, j + .5), U(RINGS - 1, j + 1), U(RINGS - 1, j)])
         for i in range(RINGS - 2):
             face([grid[i][j], grid[i + 1][j], grid[i + 1][k], grid[i][k]], [U(i + 1, j), U(i + 2, j), U(i + 2, j + 1), U(i + 1, j + 1)])
+
+# The feet must belong to the legs alone.
+for v in bm.verts:
+    x, y, z = M(v.co)
+    if y < -.14 and abs(x) > .03 and z > -.05:
+        for g in list(v[D].keys()):
+            if g in (G["Head"], G["Jaw"], G["Neck1"], G["Neck2"]): raise RuntimeError("A toe is attached to the head")
 
 # At most 4 bones per point, adding up to 1.
 for v in bm.verts:
