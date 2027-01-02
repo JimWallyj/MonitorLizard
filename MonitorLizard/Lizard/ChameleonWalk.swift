@@ -91,36 +91,133 @@ nonisolated enum ChameleonGait {
 
     // MARK: Turning round on the spot
 
-    static let turnTime = 7.5
-    private static let turnSteps = 6.0
+    static let turnTime = 9.0
+    /// From the middle of the body to the hips and the shoulders, and the lengths of the back between
+    /// them: hips – Spine1 – Spine2 – Spine3 – shoulders (measured from the model).
+    private static let hipsAlong = -24.6, shouldersAlong = 22.5
+    private static let back = [11.3, 11.3, 10.2, 14.3]
 
-    /// How far round the body is (radians, 0…π) at `progress` 0…1 through a turn.
-    static func turnAngle(_ progress: Double) -> Double {
-        let q = min(max(progress, 0), 1)
-        return .pi * (0.6 * q + 0.4 * (3 * q * q - 2 * q * q * q))
+    /// The shape of his body part way through a turn. Like the monitor lizard's, it flows: the head
+    /// leads, the shoulders follow, then the hips, and the tail last, so he curves into a C.
+    struct TurnShape: Sendable {
+        /// How far round each part is (radians, anticlockwise from above) from where he faced at first.
+        var head = 0.0, shoulders = 0.0, hips = 0.0, tail = 0.0
+        /// Where hips and shoulders are on the ground: ahead of the turning point and to its left, as
+        /// he faced at first.
+        var hipsPlace = Place(), shouldersPlace = Place()
+    }
+    struct Place: Equatable, Sendable {
+        var along = 0.0, left = 0.0
+        func turned(by a: Double) -> Place {
+            Place(along: along * cos(a) - left * sin(a), left: along * sin(a) + left * cos(a))
+        }
+        static func + (a: Place, b: Place) -> Place { Place(along: a.along + b.along, left: a.left + b.left) }
+        static func - (a: Place, b: Place) -> Place { Place(along: a.along - b.along, left: a.left - b.left) }
     }
 
-    /// A foot during a turn. The feet shuffle round in six small steps, diagonal pairs in turn, by
-    /// way of an ordinary four-square stance, and end up as they began but facing the other way.
     /// - Parameter direction: +1 turns to his left, −1 to his right.
-    static func turningFoot(_ leg: Leg, _ strides: Double, progress: Double, direction: Double) -> Foot {
-        let start = foot(leg, strides), square = step(leg)
-        let isFront = leg == .frontLeft || leg == .frontRight
-        let neutral = (along: isFront ? 24.0 : -10.25, left: (isFront ? 13.5 : 17.4) * (square.left > 0 ? 1 : -1))
-        let body = turnAngle(progress)
-        func spot(_ n: Double) -> Foot {
-            let own = n == 0 || n == turnSteps
-            let along = own ? start.along : neutral.along, left = own ? start.left : neutral.left
-            let a = direction * (n * .pi / turnSteps - body)
-            return Foot(along: along * cos(a) - left * sin(a), left: along * sin(a) + left * cos(a), lift: 0, yaw: a)
+    static func turnShape(_ progress: Double, direction: Double) -> TurnShape {
+        // Each part makes the same half turn, over two thirds of the time, starting a little later
+        // the further back it is.
+        func angle(startingAt start: Double) -> Double {
+            let t = min(max((progress - start) / 0.66, 0), 1)
+            return direction * .pi * t * t * (3 - 2 * t)
         }
-        let firstPair = leg == .frontLeft || leg == .backRight
-        let clock = turnSteps * min(max(progress, 0), 1) - (firstPair ? 0 : 0.5)
-        let n = min(max(clock.rounded(.down), 0), turnSteps - 1)
-        let part = min(max((clock - n) / 0.5, 0), 1), e = smoother(part)
-        let a = spot(n), b = spot(n + 1)
-        return Foot(along: a.along + (b.along - a.along) * e, left: a.left + (b.left - a.left) * e,
-                    lift: part > 0 && part < 1 ? pow(sin(.pi * part), 0.6) : 0, yaw: a.yaw + (b.yaw - a.yaw) * e)
+        var shape = TurnShape()
+        shape.head = angle(startingAt: 0)
+        shape.shoulders = angle(startingAt: 0.10)
+        shape.hips = angle(startingAt: 0.22)
+        shape.tail = angle(startingAt: 0.34)
+        // Follow the curved back from hips to shoulders, and keep its middle on the turning point.
+        var reach = Place()
+        for (i, length) in back.enumerated() {
+            let a = shape.hips + (shape.shoulders - shape.hips) * Double(i) / 3
+            reach = reach + Place(along: length).turned(by: a)
+        }
+        let share = -hipsAlong / back.reduce(0, +)
+        shape.hipsPlace = Place(along: -reach.along * share, left: -reach.left * share)
+        shape.shouldersPlace = shape.hipsPlace + reach
+        return shape
+    }
+
+    /// The steps a foot takes during a turn: when it lifts (progress 0…1). Each is a real stride that
+    /// carries him round, two or three to a foot, and diagonal pairs step together as in the walk. The
+    /// order was chosen so that every step covers ground and no leg is overstretched or doubled up.
+    private static func turnLifts(_ leg: Leg, toTheLeft: Bool) -> [Double] {
+        let beats: [Double]
+        switch leg {
+        case .frontLeft:  beats = [0, 2, 4]
+        case .frontRight: beats = [1, 3]
+        case .backLeft:   beats = toTheLeft ? [1, 3, 5] : [1, 3]
+        case .backRight:  beats = toTheLeft ? [2, 4] : [0, 2]
+        }
+        return beats.map { 0.12 + 0.135 * $0 }
+    }
+    /// How long a foot is in the air, as a share of the turn.
+    private static let turnAir = 0.13
+
+    /// A foot during a turn, seen from the hips. Front feet keep up with the shoulders and back feet
+    /// with the hips, and they end up as they began but facing the other way.
+    static func turningFoot(_ leg: Leg, _ strides: Double, progress: Double, direction: Double) -> Foot {
+        // At his other resting moment everything is the mirror image, so the steps are too.
+        var pattern = leg, toTheLeft = direction > 0
+        if strides - strides.rounded(.down) > 0.67 {
+            toTheLeft.toggle()
+            switch leg {
+            case .frontLeft:  pattern = .frontRight
+            case .frontRight: pattern = .frontLeft
+            case .backLeft:   pattern = .backRight
+            case .backRight:  pattern = .backLeft
+            }
+        }
+        let lifts = turnLifts(pattern, toTheLeft: toTheLeft)
+        let start = foot(leg, strides), side: Double = step(leg).left > 0 ? 1 : -1
+        let isFront = leg == .frontLeft || leg == .frontRight
+        let own = Place(along: start.along, left: start.left)
+        let square = isFront ? Place(along: 24, left: 13.5 * side) : Place(along: -10.25, left: 17.4 * side)
+        let joint = Place(along: isFront ? shouldersAlong : hipsAlong)
+
+        // Where the foot stands after n steps: right for the middle of the time it stands there.
+        func spot(_ n: Int) -> (place: Place, angle: Double) {
+            let atEnd = n == 0 || n == lifts.count
+            let time = n == 0 ? 0 : n == lifts.count ? 1 : (lifts[n - 1] + turnAir + lifts[n]) / 2
+            let shape = turnShape(time, direction: direction)
+            let angle = isFront ? shape.shoulders : shape.hips
+            let from = isFront ? shape.shouldersPlace : shape.hipsPlace
+            return (from + ((atEnd ? own : square) - joint).turned(by: angle), angle)
+        }
+        let body = turnShape(progress, direction: direction)
+        func seen(_ place: Place) -> Place { (place - body.hipsPlace).turned(by: -body.hips) }
+
+        let done = lifts.filter { progress >= $0 + turnAir }.count
+        let a = spot(done)
+        guard done < lifts.count, progress > lifts[done] else {
+            let place = seen(a.place)
+            return Foot(along: place.along + hipsAlong, left: place.left, lift: 0, yaw: a.angle - body.hips)
+        }
+
+        // In the air: on its way to the next spot, swinging a little wide of the body.
+        let b = spot(done + 1), part = min((progress - lifts[done]) / turnAir, 1), e = smoother(part)
+        let wide = Place(left: (isFront ? 3 : 4) * sin(.pi * part) * side).turned(by: isFront ? body.shoulders : body.hips)
+        var place = seen(Place(along: a.place.along + (b.place.along - a.place.along) * e + wide.along,
+                               left: a.place.left + (b.place.left - a.place.left) * e + wide.left))
+        let lift = 0.75 * pow(sin(.pi * part), 0.6)
+        if !isFront {
+            // A back foot swings round the hip joint, not under it, or the leg would have to double up.
+            // (The joint is 6.2 pt out to the side and 8.6 pt above a planted ankle.)
+            let along = place.along - 0.4, out = (place.left - 6.2 * side) * side, above = 8.6 - 9.2 * lift
+            let clear = min(1, lift / 0.45) * max(14.5 * 14.5 - above * above, 0).squareRoot()
+            if along * along + out * out < clear * clear {
+                place.left = (max(clear * clear - along * along, 0).squareRoot() + 6.2) * side
+            }
+        }
+        return Foot(along: place.along + hipsAlong, left: place.left, lift: lift,
+                    yaw: a.angle + (b.angle - a.angle) * e - body.hips)
+    }
+
+    /// How far the body, drawn straight from the hips, would be from the turning point.
+    static func turnOffset(_ shape: TurnShape) -> Place {
+        shape.hipsPlace - Place(along: hipsAlong).turned(by: shape.hips)
     }
 }
 
@@ -132,6 +229,11 @@ nonisolated struct ChameleonStance: Sendable {
     var sway: Double
     /// 0…1: how far up this rock has carried him.
     var rise: Double
+    /// Turning round: how far the shoulders, head and tail are turned from the hips (radians,
+    /// anticlockwise from above).
+    var shoulders = 0.0, head = 0.0, tail = 0.0
+    /// Turning round: how far to shift him to the right, and away from the viewer (points).
+    var shiftRight = 0.0, shiftAway = 0.0
 }
 
 nonisolated struct ChameleonWalker: Sendable {
@@ -224,12 +326,12 @@ nonisolated struct ChameleonWalker: Sendable {
     /// Where to draw the middle of his body.
     var bodyX: Double { x + facing * idleLean }
 
-    /// How far he has turned from facing right (radians, anticlockwise from above). Turning, he
+    /// How far his hips are turned from facing right (radians, anticlockwise from above). Turning, he
     /// always swings his head past the viewer.
     var heading: Double {
         let base = facing > 0 ? 0 : Double.pi
         guard case .turning(let progress) = activity else { return base }
-        return base + turnDirection * ChameleonGait.turnAngle(progress)
+        return base + ChameleonGait.turnShape(progress, direction: turnDirection).hips
     }
     private var turnDirection: Double { facing > 0 ? -1 : 1 }
 
@@ -242,6 +344,16 @@ nonisolated struct ChameleonWalker: Sendable {
             foot.along -= idleLean
             return foot
         }
-        return ChameleonStance(feet: feet, sway: sin(2 * .pi * (strides - 0.05)), rise: ChameleonGait.rise(strides))
+        var stance = ChameleonStance(feet: feet, sway: sin(2 * .pi * (strides - 0.05)), rise: ChameleonGait.rise(strides))
+        if case .turning(let progress) = activity {
+            let shape = ChameleonGait.turnShape(progress, direction: turnDirection)
+            stance.shoulders = shape.shoulders - shape.hips
+            stance.head = shape.head - shape.hips
+            stance.tail = shape.tail - shape.hips
+            let offset = ChameleonGait.turnOffset(shape)
+            stance.shiftRight = facing * offset.along
+            stance.shiftAway = facing * offset.left
+        }
+        return stance
     }
 }

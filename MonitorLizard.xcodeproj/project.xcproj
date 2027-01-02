@@ -18,7 +18,7 @@
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/MonitorLizard.app", "id": "A76A714030A9754200974407", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/Monitor Lizard.app", "id": "A76A714030A9754200974407", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/MonitorLizardTests.xctest", "id": "A76A714D30A9754300974407", "type": "wrapper.cfbundle", "index": false },
         { "path": "<PRODUCTS>/MonitorLizardUITests.xctest", "id": "A76A715730A9754300974407", "type": "wrapper.cfbundle", "index": false },
       ],
@@ -28,7 +28,7 @@
     {
       "name": "MonitorLizard",
       "id": "A76A713F30A9754200974407",
-      "product": "Products/MonitorLizard.app",
+      "product": "Products/Monitor Lizard.app",
       "product-type": "application",
       "build-phases": [
         "compile-sources",
@@ -41,6 +41,7 @@
         "CODE_SIGN_STYLE": "Automatic",
         "COMBINE_HIDPI_IMAGES": "YES",
         "CURRENT_PROJECT_VERSION": "1",
+        "DEAD_CODE_STRIPPING": "YES",
         "DEVELOPMENT_TEAM": "QRX7D8367M",
         "ENABLE_APP_SANDBOX": "YES",
         "ENABLE_HARDENED_RUNTIME": "YES",
@@ -85,6 +86,7 @@
         "BUNDLE_LOADER": "$(TEST_HOST)",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
+        "DEAD_CODE_STRIPPING": "YES",
         "DEVELOPMENT_TEAM": "QRX7D8367M",
         "GENERATE_INFOPLIST_FILE": "YES",
         "MACOSX_DEPLOYMENT_TARGET": "27.2",
@@ -115,6 +117,7 @@
       "build-settings": {
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
+        "DEAD_CODE_STRIPPING": "YES",
         "DEVELOPMENT_TEAM": "QRX7D8367M",
         "GENERATE_INFOPLIST_FILE": "YES",
         "MARKETING_VERSION": "1.0",
@@ -161,6 +164,7 @@
     "CLANG_WARN_UNREACHABLE_CODE": "YES",
     "CLANG_WARN__DUPLICATE_METHOD_MATCH": "YES",
     "COPY_PHASE_STRIP": "NO",
+    "DEAD_CODE_STRIPPING": "YES",
     "DEBUG_INFORMATION_FORMAT[config=Debug]": "dwarf",
     "DEBUG_INFORMATION_FORMAT[config=Release]": "dwarf-with-dsym",
     "DEVELOPMENT_TEAM": "QRX7D8367M",
@@ -189,10 +193,11 @@
     "MTL_FAST_MATH": "YES",
     "ONLY_ACTIVE_ARCH[config=Debug]": "YES",
     "SDKROOT": "macosx",
+    "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
     "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG $(inherited)",
     "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
     "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
   },
-  "last-upgrade": "27.2",
+  "last-upgrade": "27.3",
   "last-swift-update": "27.2",
 }

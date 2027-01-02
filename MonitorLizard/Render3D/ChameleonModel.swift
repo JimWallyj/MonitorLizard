@@ -189,7 +189,7 @@ final class ChameleonModel {
     static let groundBelowMiddle: CGFloat = 42
 
     /// - Parameter stance: where his feet and body are, when walking; nil = standing in `pose`.
-    /// - Parameter heading: which way he faces: 0 = right, π = left (radians, anticlockwise from above).
+    /// - Parameter heading: which way his hips face: 0 = right, π = left (radians, anticlockwise from above).
     /// - Parameter fromAbove: top view; otherwise side view.
     func apply(_ pose: ChameleonPose, stance: ChameleonStance?, heading: Double,
                leftEye: Gaze, rightEye: Gaze, fromAbove: Bool) {
@@ -199,27 +199,46 @@ final class ChameleonModel {
             simd_quatf(angle: degrees * .pi / 180, axis: axis)
         }
         let sway = Float(stance?.sway ?? 0)
+        // Turning round, the back and neck share the bend from hips to shoulders to head, and the
+        // front of the tail the bend behind them.
+        let degrees: Float = 180 / .pi
+        let backBend = Float(stance?.shoulders ?? 0) * degrees / 3
+        let neckBend = Float((stance?.head ?? 0) - (stance?.shoulders ?? 0)) * degrees / 3
+        let tailBend = Float(stance?.tail ?? 0) * degrees / 7
+        let hips = stance == nil ? simd_quatf(angle: 0, axis: up) : turn(3 * sway, forward)
+        // Each tail bone's turn is worked out from the hips: first its place in the curl, then
+        // sideways. (Turned bone by bone, a sideways bend twisted the curl out of shape.)
+        var tailTurns: [String: simd_quatf] = [:]
+        var curl: Float = 0
+        for n in 1...18 {
+            let name = String(format: "Tail%02d", n)
+            curl += pitches[name] ?? 0
+            tailTurns[name] = hips * turn(Float(min(n, 7)) * (tailBend - 1.6 * sway), up) * turn(curl, left)
+        }
         var globals = restLocal
         var locals = model.jointTransforms
         guard locals.count == restLocal.count else { return }
         for i in order {
             let parent = parents[i].map { globals[$0] } ?? matrix_identity_float4x4
             var g = parent * restLocal[i]
+            if let whole = tailTurns[names[i]] {
+                let place = g.columns.3
+                g = simd_float4x4(whole) * restGlobal[i]
+                g.columns.3 = place
+                globals[i] = g
+                continue
+            }
             var rotation: simd_quatf?
             switch names[i] {
             case "Eye_L": rotation = turn(-leftEye.ahead, up) * turn(leftEye.up, forward)
             case "Eye_R": rotation = turn(rightEye.ahead, up) * turn(-rightEye.up, forward)
-            case "Pelvis" where stance != nil: rotation = turn(3 * sway, forward)
+            case "Pelvis": rotation = hips
             // The body bends gently from side to side; the neck undoes it, so the head stays steady.
-            case "Spine1", "Spine2", "Spine3": rotation = turn(2.5 * sway, up)
-            case "Neck1": rotation = turn(-3 * sway, up)
-            case "Neck2": rotation = turn(-2.5 * sway, up)
-            case "Head": rotation = turn(-2 * sway, up)
-            case let name:
-                rotation = pitches[name].map { turn($0, left) }
-                if let base = rotation, name.hasPrefix("Tail"), let n = Int(name.dropFirst(4)), n < 8 {
-                    rotation = base * turn(-1.6 * sway, up)
-                }
+            case "Spine1", "Spine2", "Spine3": rotation = turn(2.5 * sway + backBend, up)
+            case "Neck1": rotation = turn(-3 * sway + neckBend, up)
+            case "Neck2": rotation = turn(-2.5 * sway + neckBend, up)
+            case "Head": rotation = turn(-2 * sway + neckBend, up)
+            case let name: rotation = pitches[name].map { turn($0, left) }
             }
             if let rotation {                        // about the bone's own joint
                 let place = g.columns.3
@@ -250,6 +269,9 @@ final class ChameleonModel {
             : simd_float3x3(simd_quatf(angle: -.pi / 2 + 0.14, axis: [1, 0, 0]))     // seen 8° from above
         let turned = view * facing
         var place = -(turned * ground) * scale
+        if let stance {
+            place += view * SIMD3(Float(stance.shiftRight), Float(stance.shiftAway), 0) * Self.metersPerPoint
+        }
         if !fromAbove { place.y -= Float(Self.groundBelowMiddle) * Self.metersPerPoint }
         carrier.transform = Transform(scale: SIMD3(repeating: scale), rotation: simd_quatf(turned), translation: place)
         carrier.isEnabled = true
