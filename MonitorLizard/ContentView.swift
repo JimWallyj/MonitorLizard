@@ -167,7 +167,6 @@ struct ContentView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ChameleonTestView()                      // version 2 step 3b
-                WallpaperTestView()                      // version 2 step 1
 
                 Picker("View (test)", selection: $viewRaw) {
                     Text("Auto (lizard chooses)").tag("auto")
